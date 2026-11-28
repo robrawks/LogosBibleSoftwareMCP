@@ -226,6 +226,19 @@ export async function searchAll(query: string, kind: string = "all"): Promise<Lo
   return openUrl(buildSearchUrl(query, kind));
 }
 
+// Build a link and hand it to the OS. A builder error (e.g. an unparseable
+// reference) comes back as a failed result, the same as a launch failure.
+export async function launchLogosUrl(build: () => string): Promise<LogosCommandResult> {
+  let url: string;
+  try {
+    url = build();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { success: false, command: "", error: msg };
+  }
+  return openUrl(url);
+}
+
 export async function isLogosRunning(): Promise<boolean> {
   try {
     if (process.platform === "win32") {
