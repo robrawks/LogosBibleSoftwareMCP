@@ -10,7 +10,7 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 
 ## Easiest install: the Claude desktop extension
 
-If you use the Claude desktop app (Chat or Cowork) and only want the tools, you need no Node.js, no terminal and none of the setup further down.
+If you use the Claude desktop app and only want the tools, you need no Node.js, no terminal and none of the setup further down. The extension works inside the app (Cowork, and Claude Code sessions in the app's Code tab). Claude Code run from a terminal does not load desktop extensions; for that, and for the Socratic Bible Study agent, use the setup below.
 
 1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
 2. In Claude, open Settings, then Desktop app, then Extensions, and open Advanced settings. Drag the file onto that page, or choose "Install Extension…" and pick it.
