@@ -14,15 +14,24 @@ If you use the Claude desktop app and only want the tools, you need no Node.js, 
 
 1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
 2. In Claude, open Settings, then Desktop app, then Extensions, and open Advanced settings. Drag the file onto that page, or choose "Install Extension…" and pick it.
-3. Claude warns that the extension is not verified, because it does not come from Anthropic's own directory. Confirm to install it.
+3. Claude shows a strongly worded warning (see below). Confirm to install the extension.
 4. Optionally paste a free Biblia API key from [bibliaapi.com](https://bibliaapi.com/) into the extension's settings. Only the tools that read and search Bible text need it; your library, notes and highlights work without it. Leave the two folder settings empty.
 5. Ask Claude something like "use the Logos tools to list my notes on Romans 8".
+
+**About the warning.** Before installing, Claude says: "Installing will grant this extension access to everything on your computer. Any developer information shown has not been verified by Anthropic. Ensure you trust the source of this extension before installation." Claude shows this for every extension installed from a file. An extension is a program that runs on your computer with your own permissions, the same as any program you install, and the extension format has no way to ask for less. Anthropic has not reviewed this one. What it does with that access:
+
+- reads Logos's own data files, and never changes them;
+- opens passages, guides and searches in Logos, and takes a picture of the Logos window when asked for a screenshot;
+- sends Bible text lookups and searches to the Biblia web service, with your API key. Nothing from your notes, highlights or library is sent anywhere;
+- keeps a few small helper scripts in its own cache folder.
+
+The source code is in this repository, and the extension is built from it with `npm run extension`.
 
 Each tool starts out set to ask for permission before it runs. You can change that per tool in the extension's settings. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
 
 Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings the 32 tools; the Socratic Bible Study agent is a Claude Code feature and needs the setup below. To update, download the newer file and install it the same way.
 
-Tested in the Claude desktop app on Windows 11 with Verbum 55. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
+Tested in the Claude desktop app on Windows 11 with Verbum 55. Installing a newer file over an older one kept the settings, including the API key. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
 
 ## Prerequisites
 
