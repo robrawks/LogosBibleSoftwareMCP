@@ -57,6 +57,24 @@ export function logosBookNumber(name: string): number | null {
   return NUMBER_BY_BOOK.get(name) ?? null;
 }
 
+/**
+ * A location in the numbering Logos uses when a reference names no Bible
+ * edition. Editions in the Catholic order record Susanna as Daniel 13, Bel
+ * and the Dragon as Daniel 14 and the Letter of Jeremiah as Baruch 6
+ * ("bible+rsvce.27.13.2"), with the same verse numbers; elsewhere they are
+ * books 48, 49 and 46. Verified on Verbum 55 by opening each in the RSVCE.
+ *
+ * @param p - A location in either numbering.
+ * @returns The location with those three chapters as their own books; any
+ *   other location unchanged.
+ */
+export function toGenericPoint(p: LogosRefPoint): LogosRefPoint {
+  if (p.book === 27 && p.chapter === 13) return { ...p, book: 48, chapter: 1 };
+  if (p.book === 27 && p.chapter === 14) return { ...p, book: 49, chapter: 1 };
+  if (p.book === 45 && p.chapter === 6) return { ...p, book: 46, chapter: 6 };
+  return p;
+}
+
 /** One end of a Logos Bible reference; chapter and verse are optional. */
 export interface LogosRefPoint {
   book: number;

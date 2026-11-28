@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { DB_PATHS } from "../config.js";
 import { openDb, hasTable, escapeLike } from "./db.js";
-import { logosRawToHuman, parseLogosBibleRef, logosBookNumber } from "./logos-books.js";
+import { logosRawToHuman, parseLogosBibleRef, logosBookNumber, toGenericPoint } from "./logos-books.js";
 import { parseReference } from "./reference-parser.js";
 import { getResourceTitles, getResourceIdsOfType } from "./catalog-reader.js";
 import { decodeLogosBlob } from "../utils/clippings.js";
@@ -471,7 +471,13 @@ function startsAt(raw: string | undefined, reference: string): boolean {
   if (!at) return false;
   try {
     const ref = parseReference(reference);
-    return logosBookNumber(ref.book) === at.book && ref.chapter === (at.chapter ?? 1) && (ref.verse ?? 1) === (at.verse ?? 1);
+    const book = logosBookNumber(ref.book);
+    if (book === null) return false;
+    // Compared in one numbering: "Susanna 2" opens as Daniel 13:2 in a
+    // Catholic-order Bible, and "Daniel 13:2" as Susanna 2 elsewhere.
+    const want = toGenericPoint({ book, chapter: ref.chapter, verse: ref.verse ?? 1 });
+    const got = toGenericPoint({ book: at.book, chapter: at.chapter ?? 1, verse: at.verse ?? 1 });
+    return want.book === got.book && want.chapter === got.chapter && want.verse === got.verse;
   } catch {
     return false;
   }
