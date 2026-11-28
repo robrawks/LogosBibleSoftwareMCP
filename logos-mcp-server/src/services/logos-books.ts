@@ -1,8 +1,12 @@
 // Logos's own Bible book numbers, as used in raw references such as
 // "bible.64.5.1" (= John 5:1). Verified on Logos 54 (design doc F1): Old
-// Testament 1–39, deuterocanon 40–60, New Testament 61–87. 40–60 are
-// deliberately unmapped (their order was not verified); callers show the raw
-// reference string instead. Names match reference-parser's canonical names.
+// Testament 1–39, deuterocanon 40–60, New Testament 61–87. The 40–60 order
+// was verified on Verbum 55 by opening each number (bible.N.1.1) in the NRSV,
+// the Lexham English Septuagint, the Vulgate and the RSV and reading back the
+// title Logos recorded; the names are the ones it reports. The Letter of
+// Jeremiah (46) has a single chapter numbered 6, following Baruch 6, so
+// bible.46.1.1 opens nothing. Protocanonical names match reference-parser's
+// canonical names.
 const LOGOS_BOOKS: Record<number, string> = {
   1: "Genesis", 2: "Exodus", 3: "Leviticus", 4: "Numbers", 5: "Deuteronomy",
   6: "Joshua", 7: "Judges", 8: "Ruth", 9: "1 Samuel", 10: "2 Samuel",
@@ -13,6 +17,13 @@ const LOGOS_BOOKS: Record<number, string> = {
   28: "Hosea", 29: "Joel", 30: "Amos", 31: "Obadiah", 32: "Jonah",
   33: "Micah", 34: "Nahum", 35: "Habakkuk", 36: "Zephaniah", 37: "Haggai",
   38: "Zechariah", 39: "Malachi",
+  40: "Tobit", 41: "Judith", 42: "Greek Esther", 43: "Wisdom of Solomon",
+  44: "Sirach", 45: "Baruch", 46: "Letter of Jeremiah",
+  47: "Song of Three Youths", 48: "Susanna", 49: "Bel and the Dragon",
+  50: "1 Maccabees", 51: "2 Maccabees", 52: "1 Esdras",
+  53: "Prayer of Manasseh", 54: "Psalm 151", 55: "3 Maccabees",
+  56: "2 Esdras", 57: "4 Maccabees", 58: "Odes", 59: "Psalms of Solomon",
+  60: "Epistle to the Laodiceans",
   61: "Matthew", 62: "Mark", 63: "Luke", 64: "John", 65: "Acts",
   66: "Romans", 67: "1 Corinthians", 68: "2 Corinthians", 69: "Galatians",
   70: "Ephesians", 71: "Philippians", 72: "Colossians",
@@ -29,8 +40,8 @@ const NUMBER_BY_BOOK: Map<string, number> = new Map(
 /**
  * Canonical book name for a Logos book number.
  *
- * @param n - Logos book number (1–39 Old Testament, 61–87 New Testament).
- * @returns The book name, or `null` for unmapped numbers (0, 40–60, above 87).
+ * @param n - Logos book number (1–39 Old Testament, 40–60 deuterocanon, 61–87 New Testament).
+ * @returns The book name, or `null` for unmapped numbers (0 and above 87).
  */
 export function logosBookName(n: number): string | null {
   return LOGOS_BOOKS[n] ?? null;

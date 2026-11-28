@@ -9,7 +9,7 @@ import { logosRawToHuman } from "../src/services/logos-books.js";
 // Fixtures are modeled on real AnchorsJson/TagsJson values observed in
 // notestool.db (NotesToolManager). Book numbers follow Logos's own numbering,
 // verified on Logos 54 (design doc F1/F3): Acts is 65, Romans 66; 40–60 are
-// the deuterocanon and stay unmapped.
+// the deuterocanon (order verified on Verbum 55).
 
 describe("parseAnchorReference", () => {
   it("parses a simple bible reference anchor", () => {
@@ -81,9 +81,9 @@ describe("parseAnchorReference", () => {
     ).toBeNull();
   });
 
-  it("returns null for the unmapped deuterocanon range and out-of-range numbers", () => {
-    expect(parseAnchorReference('[{"reference":{"raw":"bible.44.3.21"}}]')).toBeNull();
-    expect(parseAnchorReference('[{"reference":{"raw":"bible.50.1.3"}}]')).toBeNull();
+  it("labels deuterocanonical anchors and returns null for out-of-range numbers", () => {
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.44.3.21"}}]')).toBe("Sirach 3:21");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.50.1.3"}}]')).toBe("1 Maccabees 1:3");
     expect(parseAnchorReference('[{"reference":{"raw":"bible.88.1.1"}}]')).toBeNull();
   });
 
@@ -174,9 +174,8 @@ describe("Logos book numbering (cases from PR #11)", () => {
     expect(parseAnchorReference('[{"reference":{"raw":"bible.18.42.7-18.42.9"}}]')).toBe("Job 42:7-9");
   });
 
-  it("returns null for unmapped deuterocanonical book numbers", () => {
-    expect(parseAnchorReference('[{"reference":{"raw":"bible.44.3.21"}}]')).toBeNull();
-    expect(parseAnchorReference('[{"reference":{"raw":"bible.50.1.1"}}]')).toBeNull();
+  it("returns null only for numbers outside the Logos range", () => {
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.0.3.21"}}]')).toBeNull();
     expect(parseAnchorReference('[{"reference":{"raw":"bible.88.1.1"}}]')).toBeNull();
   });
 

@@ -22,9 +22,9 @@ describe("parsePassageItems", () => {
   });
 
   it("keeps unmapped references raw and skips entries without a ref", () => {
-    const json = '[{"ref":"bible.44.1.1"},{"other":1}]';
+    const json = '[{"ref":"bible.99.1.1"},{"other":1}]';
     const blob = Buffer.concat([Buffer.from([0x02, json.length, 0, 0, 0]), Buffer.from(json)]);
-    expect(parsePassageItems(blob)).toEqual([{ rawReference: "bible.44.1.1", reference: "bible.44.1.1" }]);
+    expect(parsePassageItems(blob)).toEqual([{ rawReference: "bible.99.1.1", reference: "bible.99.1.1" }]);
   });
 
   it("returns an empty list for undecodable blobs", () => {

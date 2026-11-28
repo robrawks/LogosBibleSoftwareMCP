@@ -312,7 +312,7 @@ Factbook entries and Topic Guides are opened by knowledge-base ID (e.g. `bk.#Mos
 
 ### Logos book numbers
 
-Logos numbers Bible books its own way in stored references: Genesis–Malachi are 1–39, the deuterocanon 40–60, and Matthew–Revelation 61–87 (so `bible.66.8.28` is Romans 8:28). Notes and highlights are labeled with that numbering; references in the 40–60 range are shown as the raw Logos string.
+Logos numbers Bible books its own way in stored references: Genesis–Malachi are 1–39, the deuterocanon 40–60, and Matthew–Revelation 61–87 (so `bible.66.8.28` is Romans 8:28). Notes and highlights are labeled with that numbering, including the deuterocanonical books (Tobit 40 through the Epistle to the Laodiceans 60), whose order was verified against Verbum 55.
 
 ## Troubleshooting
 

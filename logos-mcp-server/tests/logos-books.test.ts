@@ -28,10 +28,17 @@ describe("logosBookName", () => {
     expect(logosBookName(87)).toBe("Revelation");
   });
 
-  it("leaves the deuterocanon range and out-of-range numbers unmapped", () => {
-    expect(logosBookName(40)).toBeNull();
-    expect(logosBookName(44)).toBeNull();
-    expect(logosBookName(60)).toBeNull();
+  it("maps the deuterocanon range 40–60 as Logos labels it", () => {
+    expect(logosBookName(40)).toBe("Tobit");
+    expect(logosBookName(43)).toBe("Wisdom of Solomon");
+    expect(logosBookName(44)).toBe("Sirach");
+    expect(logosBookName(46)).toBe("Letter of Jeremiah");
+    expect(logosBookName(51)).toBe("2 Maccabees");
+    expect(logosBookName(60)).toBe("Epistle to the Laodiceans");
+    for (let n = 40; n <= 60; n++) expect(logosBookName(n), `book ${n}`).not.toBeNull();
+  });
+
+  it("leaves out-of-range numbers unmapped", () => {
     expect(logosBookName(0)).toBeNull();
     expect(logosBookName(88)).toBeNull();
   });
@@ -43,10 +50,12 @@ describe("logosBookNumber", () => {
     expect(logosBookNumber("John")).toBe(64);
     expect(logosBookNumber("Romans")).toBe(66);
     expect(logosBookNumber("Revelation")).toBe(87);
+    expect(logosBookNumber("Tobit")).toBe(40);
+    expect(logosBookNumber("Sirach")).toBe(44);
   });
 
   it("returns null for names it does not map", () => {
-    expect(logosBookNumber("Tobit")).toBeNull();
+    expect(logosBookNumber("1 Enoch")).toBeNull();
     expect(logosBookNumber("john")).toBeNull();
   });
 });
@@ -121,9 +130,19 @@ describe("logosRawToHuman", () => {
   });
 
   it("returns null when any book is unmapped or the input is not a Bible reference", () => {
-    expect(logosRawToHuman("bible.44.3.21")).toBeNull();
-    expect(logosRawToHuman("bible.64.1.1-44.1.1")).toBeNull();
+    expect(logosRawToHuman("bible.88.3.21")).toBeNull();
+    expect(logosRawToHuman("bible.64.1.1-88.1.1")).toBeNull();
     expect(logosRawToHuman("page.9-13")).toBeNull();
+  });
+});
+
+describe("deuterocanonical references", () => {
+  it("formats references in the 40–60 range", () => {
+    expect(logosRawToHuman("bible.44.3.21")).toBe("Sirach 3:21");
+    expect(logosRawToHuman("bible+nrsv.40.1.1")).toBe("Tobit 1:1");
+    expect(logosRawToHuman("bible.50.1.1-50.1.9")).toBe("1 Maccabees 1:1-9");
+    // The Letter of Jeremiah has one chapter, numbered 6.
+    expect(logosRawToHuman("bible+rsv.46.6.1")).toBe("Letter of Jeremiah 6:1");
   });
 });
 
