@@ -54,7 +54,7 @@ import {
 } from "./services/sqlite-reader.js";
 import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources } from "./services/catalog-reader.js";
 import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
-import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, waitForHistoryVisit } from "./services/study-data.js";
+import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend } from "./services/study-data.js";
 import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
 import { withUiLock } from "./utils/ui-lock.js";
 import { getSermons, getSermon } from "./services/documents-reader.js";
@@ -170,6 +170,12 @@ function factbookCaution(kbId: string, confirmation: HistoryConfirmation): strin
     : ` Caution: Logos's Factbook reports "${shownName}", which is not a name Logos lists for \`${kbId}\`, so the entry may not have opened. Check the panel.`;
 }
 
+// Whether an open that Logos does not confirm is sent once more. macOS only:
+// there a guide can open as an empty tab on the first try and fill in on the
+// second. On Windows a link sent to a busy Logos can start a second Logos
+// process that opens nothing, so repeating it could add to the problem.
+const RESEND_UNCONFIRMED = process.platform === "darwin";
+
 // Open a link and wait for Logos to record the visit, as one serialised UI
 // operation: a second open running alongside could otherwise be mistaken for
 // this one in the history check.
@@ -181,7 +187,8 @@ function openAndConfirm(
     const before = snapshotHistory(target);
     const result = await launchLogosUrl(build);
     if (!result.success) return { success: false as const, error: result.error ?? "unknown error" };
-    return { success: true as const, confirmation: await waitForHistoryVisit(target, before) };
+    const resend = RESEND_UNCONFIRMED ? async () => (await launchLogosUrl(build)).success : null;
+    return { success: true as const, confirmation: await confirmWithResend(target, before, resend) };
   });
 }
 
@@ -191,7 +198,7 @@ async function main() {
   // ── 1. navigate_passage ──────────────────────────────────────────────────
   server.tool(
     "navigate_passage",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or to position the app before capture_panel_screenshot. Waits up to 8 seconds for Logos to confirm the passage opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or to position the app before capture_panel_screenshot. Waits several seconds for Logos to confirm the passage opened and reports what it opened.",
     {
       reference: z.string().describe("Bible reference (e.g., 'Genesis 1:1', 'Romans 8:28-30')"),
       bible_resource_id: z.string().optional()
@@ -520,7 +527,7 @@ async function main() {
   // ── 11. open_word_study ──────────────────────────────────────────────────
   server.tool(
     "open_word_study",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open Bible Word Study in Logos for a Greek, Hebrew, or English word. The study runs on the word given: pass Greek or Hebrew in its own script (e.g. 'ἀγάπη', 'חֶסֶד') for an original-language study; a transliteration such as 'agape' is studied as an English word. Waits up to 8 seconds for Logos to confirm and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open Bible Word Study in Logos for a Greek, Hebrew, or English word. The study runs on the word given: pass Greek or Hebrew in its own script (e.g. 'ἀγάπη', 'חֶסֶד') for an original-language study; a transliteration such as 'agape' is studied as an English word. Waits several seconds for Logos to confirm and reports what it opened.",
     { word: z.string().describe("The word to study, in its own script (e.g., 'ἀγάπη', 'חֶסֶד', 'justification')") },
     async ({ word }) => {
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
@@ -536,7 +543,7 @@ async function main() {
   // ── 12. open_factbook ────────────────────────────────────────────────────
   server.tool(
     "open_factbook",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open the Logos Factbook for a person, place, event, or topic (e.g., 'Moses', 'Jerusalem', 'Passover'). The name is looked up in Logos's own index; when it matches several entries (e.g. Moses the person and Moses the topic) nothing opens and the reply lists them — call again with kb_id. Waits up to 8 seconds for Logos to confirm the entry opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open the Logos Factbook for a person, place, event, or topic (e.g., 'Moses', 'Jerusalem', 'Passover'). The name is looked up in Logos's own index; when it matches several entries (e.g. Moses the person and Moses the topic) nothing opens and the reply lists them — call again with kb_id. Waits several seconds for Logos to confirm the entry opened and reports what it opened.",
     {
       topic: z.string().optional().describe("Name to look up (e.g., 'Moses', 'Jerusalem', 'Passover')"),
       kb_id: z.string().optional()
@@ -657,7 +664,7 @@ async function main() {
   // ── 15. open_resource ─────────────────────────────────────────────────────
   server.tool(
     "open_resource",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a specific resource (commentary, lexicon, etc.) in Logos, optionally at a Bible passage. Use to show the user a resource, or to position Logos before capture_panel_screenshot. Waits up to 8 seconds for Logos to confirm the resource opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a specific resource (commentary, lexicon, etc.) in Logos, optionally at a Bible passage. Use to show the user a resource, or to position Logos before capture_panel_screenshot. Waits several seconds for Logos to confirm the resource opened and reports what it opened.",
     {
       resource_id: z.string().describe("Resource ID from the library catalog (e.g., 'LLS:CLVNCOMM')"),
       reference: z.string().optional().describe("Bible reference to navigate to within the resource (e.g., 'Romans 12:1')"),
@@ -675,7 +682,7 @@ async function main() {
   // ── 16. open_guide ────────────────────────────────────────────────────────
   server.tool(
     "open_guide",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a guide in Logos: a Passage Guide or Exegetical Guide for a Bible passage, or a Topic Guide for a topic. A topic name is looked up in Logos's own index; when it matches several entries nothing opens and the reply lists their IDs — call again with one as reference. Waits up to 8 seconds for Logos to confirm the guide opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a guide in Logos: a Passage Guide or Exegetical Guide for a Bible passage, or a Topic Guide for a topic. A topic name is looked up in Logos's own index; when it matches several entries nothing opens and the reply lists their IDs — call again with one as reference. Waits several seconds for Logos to confirm the guide opened and reports what it opened.",
     {
       guide_type: z.string()
         .describe("Guide title as shown in Logos: 'Passage Guide', 'Exegetical Guide' or 'Topic Guide' (verified); 'Sermon Starter Guide' opens without its theme (Logos ignores the subject in the link)"),
@@ -711,7 +718,7 @@ async function main() {
   // ── 17. search_all ────────────────────────────────────────────────────────
   server.tool(
     "search_all",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Run a search in Logos's Search panel: across everything (default), in Bible text only, or in library books only. Use for broad research. Waits up to 8 seconds for Logos to confirm the search opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Run a search in Logos's Search panel: across everything (default), in Bible text only, or in library books only. Use for broad research. Waits several seconds for Logos to confirm the search opened and reports what it opened.",
     {
       query: z.string().describe("Search query (e.g., 'justification by faith', 'baptism')"),
       kind: z.enum(["all", "bible", "books"]).optional()

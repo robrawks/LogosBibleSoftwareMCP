@@ -464,7 +464,9 @@ function safeDecode(value: string): string {
 // bookmark fields (a guide's Key) and not others (a Factbook ReportId).
 function storedEquals(stored: string | undefined, wanted: string, ignoreCase = false): boolean {
   if (stored === undefined) return false;
-  const norm = (s: string) => (ignoreCase ? s.trim().toLowerCase() : s);
+  // NFC: the same accented or pointed word can arrive composed from one
+  // source and decomposed from another (Greek and Hebrew lemmas).
+  const norm = (s: string) => (ignoreCase ? s.trim().toLowerCase() : s).normalize("NFC");
   return [stored, safeDecode(stored)].some((s) => norm(s) === norm(wanted));
 }
 
@@ -608,7 +610,12 @@ export function snapshotHistory(target: HistoryTarget): HistorySnapshot | null {
  * is not in `before`. A changed LastVisited on an existing row is ignored:
  * Logos bumps it on the row the user leaves. If Logos was already at the
  * location it adds no row, so that case waits only briefly and reports
- * "already_open". A failed read while polling counts as "not yet".
+ * "already_open". When no row appears and Logos was somewhere else, but the
+ * history already holds an earlier visit to the location, the outcome is
+ * "seen_before": Logos also adds no row when it switches to a tab that is
+ * still open, so that is the likeliest explanation, though a busy Logos that
+ * ignored the link looks the same. A failed read while polling counts as
+ * "not yet".
  *
  * @param target - What the link opened.
  * @param before - The snapshot from `snapshotHistory`; null yields `unavailable`.
@@ -643,10 +650,48 @@ export async function waitForHistoryVisit(
     );
     if (fresh) return { status: "confirmed", visit: historyRowToVisit(fresh) };
     if (Date.now() >= deadline) {
-      return before.alreadyShowing
-        ? { status: "already_open", visit: before.alreadyShowing }
-        : { status: "unconfirmed" };
+      if (before.alreadyShowing) return { status: "already_open", visit: before.alreadyShowing };
+      // Rows come oldest first; the last earlier visit to this location wins.
+      const earlier = rows
+        .filter((r) => before.ids.has(r.Id) && matchesLocation(splitBookmark(r.Bookmark), target))
+        .pop();
+      return earlier ? { status: "seen_before", visit: historyRowToVisit(earlier) } : { status: "unconfirmed" };
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+/**
+ * `waitForHistoryVisit`, sending the link once more when the first wait ends
+ * without a new history row. On macOS a guide sometimes opens as an empty tab
+ * on the first try and fills in when the same link is sent again. Rows that
+ * arrive late from the first send still count: both waits compare against the
+ * same snapshot.
+ *
+ * @param target - What the link opens.
+ * @param before - The snapshot taken before the first send.
+ * @param resend - Sends the link again and resolves to whether that worked;
+ *   null to wait once only.
+ * @param options.retryTimeoutMs - Second wait; defaults to 4000.
+ * @returns The outcome of the last wait. Never throws.
+ */
+export async function confirmWithResend(
+  target: HistoryTarget,
+  before: HistorySnapshot | null,
+  resend: (() => Promise<boolean>) | null,
+  options: { timeoutMs?: number; retryTimeoutMs?: number; intervalMs?: number } = {}
+): Promise<HistoryConfirmation> {
+  const first = await waitForHistoryVisit(target, before, options);
+  if (resend === null || (first.status !== "unconfirmed" && first.status !== "seen_before")) return first;
+  let sent = false;
+  try {
+    sent = await resend();
+  } catch {
+    // a failed resend leaves the first outcome standing
+  }
+  if (!sent) return first;
+  return waitForHistoryVisit(target, before, {
+    timeoutMs: options.retryTimeoutMs ?? 4000,
+    intervalMs: options.intervalMs,
+  });
 }

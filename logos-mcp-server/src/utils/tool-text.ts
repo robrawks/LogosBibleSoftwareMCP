@@ -96,6 +96,10 @@ export function openConfirmationText(
   if (confirmation.status === "already_open") {
     return `Logos is already showing ${visitName(confirmation.visit)}. ${DISPATCHED_NOTE}`;
   }
+  if (confirmation.status === "seen_before") {
+    const when = confirmation.visit.lastVisited.replace("T", " ").slice(0, 16);
+    return `Sent ${what} to Logos. Logos recorded no new visit, which is what happens when that tab is still open: its history already has ${visitName(confirmation.visit)} (last visited ${when} UTC), so Logos is most likely showing it.${uiFollowUpHint(panelType, platform)} If it is not, Logos may be busy; try again once it responds. ${DISPATCHED_NOTE}`;
+  }
   if (confirmation.status === "unconfirmed") {
     return `Sent ${what} to Logos, but Logos did not confirm opening it — Logos may be busy; try again once it responds.`;
   }
