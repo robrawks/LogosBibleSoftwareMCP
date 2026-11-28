@@ -13,9 +13,12 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 If you use the Claude desktop app (Chat or Cowork) and only want the tools, you need no Node.js, no terminal and none of the setup further down.
 
 1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
-2. Double-click the file. Claude opens and offers to install it. If nothing happens, open Settings in Claude, then Extensions, then Advanced settings, and choose "Install Extension…".
-3. Optionally paste a free Biblia API key from [bibliaapi.com](https://bibliaapi.com/). Only the tools that read and search Bible text need it; your library, notes and highlights work without it. Leave the two folder settings empty.
-4. Ask Claude something like "use the Logos tools to list my notes on Romans 8".
+2. In Claude, open Settings, then Desktop app, then Extensions, and open Advanced settings. Drag the file onto that page, or choose "Install Extension…" and pick it.
+3. Claude warns that the extension is not verified, because it does not come from Anthropic's own directory. Confirm to install it.
+4. Optionally paste a free Biblia API key from [bibliaapi.com](https://bibliaapi.com/) into the extension's settings. Only the tools that read and search Bible text need it; your library, notes and highlights work without it. Leave the two folder settings empty.
+5. Ask Claude something like "use the Logos tools to list my notes on Romans 8".
+
+Each tool starts out set to ask for permission before it runs. You can change that per tool in the extension's settings. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
 
 Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings the 32 tools; the Socratic Bible Study agent is a Claude Code feature and needs the setup below. To update, download the newer file and install it the same way.
 
