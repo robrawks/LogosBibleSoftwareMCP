@@ -68,6 +68,21 @@ export function formatKnowledgeChoices(matches: KnowledgeEntry[]): string {
 }
 
 /**
+ * What to show in place of a sermon's text when it has none. Sermon Builder
+ * keeps a document for every sermon the user starts, so some hold only an
+ * empty heading; saying so tells the reader the sermon is empty, not that
+ * the text failed to load.
+ *
+ * @param blockCount - How many blocks the sermon has, all of them empty.
+ * @returns A one-line note.
+ */
+export function emptySermonNote(blockCount: number): string {
+  const blocks =
+    blockCount === 0 ? "it has no blocks" : blockCount === 1 ? "its one block is empty" : `its ${blockCount} blocks are empty`;
+  return `(This sermon has no text in Logos: ${blocks}.)`;
+}
+
+/**
  * Whether a Logos window title names the visit: its title and, when it has
  * one, its subtitle ("PNTC Jn" and "John 5:14"). Used to firm up an open that
  * added no history row: a title naming both is direct evidence of what Logos

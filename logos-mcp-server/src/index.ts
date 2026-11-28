@@ -23,6 +23,7 @@ import {
   formatKnowledgeChoices,
   windowTitlesAvailable,
   windowTitleShows,
+  emptySermonNote,
   openConfirmationText,
 } from "./utils/tool-text.js";
 import { resolveLimit, sanitizeLimit, toJsonText } from "./utils/output.js";
@@ -828,7 +829,8 @@ async function main() {
           sermon.description ? `Description: ${sermon.description}` : null,
           `Modified: ${sermon.modifiedDate.slice(0, 10)} · ${sermon.blocks.length} blocks`,
         ].filter(Boolean).join("\n");
-        return text(`${header}\n\n---\n\n${sermon.markdown}`);
+        const body = sermon.markdown.trim() !== "" ? sermon.markdown : emptySermonNote(sermon.blocks.length);
+        return text(`${header}\n\n---\n\n${body}`);
       } catch (e) {
         return err(`Sermon database error: ${e instanceof Error ? e.message : String(e)}`);
       }
