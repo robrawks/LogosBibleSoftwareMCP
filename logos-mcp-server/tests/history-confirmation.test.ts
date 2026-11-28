@@ -14,6 +14,10 @@ import type { HistoryTarget } from "../src/types.js";
 type StudyData = typeof import("../src/services/study-data.js");
 
 const FAST = { timeoutMs: 60, intervalMs: 10 };
+// The fixtures' visits are from the morning of 2026-10-15; an earlier visit
+// only counts as "seen before" within a day of the current time.
+const THAT_MORNING = Date.parse("2026-10-15T08:00:00Z");
+const RECENT = { ...FAST, now: THAT_MORNING };
 
 const resource = (resourceId: string, reference?: string): HistoryTarget => ({ kind: "resource", resourceId, reference });
 const bibleGuide = (guideTitle: string, reference: string): HistoryTarget => ({
@@ -333,8 +337,21 @@ describe("history confirmation when the location is in the history but Logos is 
     const target = bibleGuide("Exegetical Guide", "John 5:14");
     const before = studyData.snapshotHistory(target);
     expect(before?.alreadyShowing).toBeNull(); // r2 is where Logos last arrived
-    const r = await studyData.waitForHistoryVisit(target, before, FAST);
+    const r = await studyData.waitForHistoryVisit(target, before, RECENT);
     expect(r.status === "seen_before" && r.visit.id).toBe("g1");
+  });
+
+  it("does not count an old visit, whose tab has probably been closed", async () => {
+    // Otherwise a busy Logos that ignored the link would be reported as most
+    // likely showing something it last showed months ago.
+    const target = bibleGuide("Exegetical Guide", "John 5:14");
+    const before = studyData.snapshotHistory(target);
+    const weeksLater = { ...FAST, now: Date.parse("2026-11-28T08:00:00Z") };
+    expect(await studyData.waitForHistoryVisit(target, before, weeksLater)).toEqual({ status: "unconfirmed" });
+    const justInside = { ...FAST, now: Date.parse("2026-10-16T06:49:00Z") }; // g1 was left at 06:50 the day before
+    expect((await studyData.waitForHistoryVisit(target, before, justInside)).status).toBe("seen_before");
+    const justOutside = { ...FAST, now: Date.parse("2026-10-16T06:51:00Z") };
+    expect((await studyData.waitForHistoryVisit(target, before, justOutside)).status).toBe("unconfirmed");
   });
 
   it("picks the latest earlier visit to that location", async () => {
@@ -342,7 +359,7 @@ describe("history confirmation when the location is in the history but Logos is 
     addRow(historyPath, "r4", "LEB", "Acts 3:1", "Resource|Id=LLS:LEB|Reference=bible+leb2.65.3.1");
     const target = resource("LLS:LEB", "John 5:1");
     const before = studyData.snapshotHistory(target);
-    const r = await studyData.waitForHistoryVisit(target, before, FAST);
+    const r = await studyData.waitForHistoryVisit(target, before, RECENT);
     expect(r.status === "seen_before" && r.visit.id).toBe("r3");
   });
 
@@ -365,7 +382,7 @@ describe("confirmWithResend", () => {
   let dirs: FixtureDirs;
   let studyData: StudyData;
   let historyPath: string;
-  const QUICK = { timeoutMs: 60, retryTimeoutMs: 3000, intervalMs: 10 };
+  const QUICK = { timeoutMs: 60, retryTimeoutMs: 3000, intervalMs: 10, now: THAT_MORNING };
 
   beforeAll(async () => {
     ({ dirs, historyPath } = historyFixture(

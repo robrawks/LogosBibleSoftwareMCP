@@ -41,9 +41,12 @@ describe("sanitizeLimit", () => {
     expect(resolveLimit(2.9, 20, "text")).toBe(2);
   });
 
-  it("never goes below one row, since SQLite reads a negative limit as none", () => {
-    expect(sanitizeLimit(0, 20)).toBe(1);
-    expect(sanitizeLimit(-5, 20)).toBe(1);
-    expect(resolveLimit(-5, 20, "json")).toBe(1);
+  it("uses the default for zero or a negative limit, which some callers send to mean 'no limit'", () => {
+    // Not one row: a single result would look like the only one there is.
+    expect(sanitizeLimit(0, 20)).toBe(20);
+    expect(sanitizeLimit(-1, 20)).toBe(20);
+    expect(sanitizeLimit(0.4, 20)).toBe(20);
+    expect(resolveLimit(-5, 20, "json")).toBe(20);
+    expect(resolveLimit(0, 20, "text")).toBe(20);
   });
 });

@@ -22,6 +22,7 @@ import {
   logosStateText,
   formatKnowledgeChoices,
   windowTitlesAvailable,
+  windowTitleShows,
   openConfirmationText,
 } from "./utils/tool-text.js";
 import { resolveLimit, sanitizeLimit, toJsonText } from "./utils/output.js";
@@ -188,7 +189,17 @@ function openAndConfirm(
     const result = await launchLogosUrl(build);
     if (!result.success) return { success: false as const, error: result.error ?? "unknown error" };
     const resend = RESEND_UNCONFIRMED ? async () => (await launchLogosUrl(build)).success : null;
-    return { success: true as const, confirmation: await confirmWithResend(target, before, resend) };
+    let confirmation = await confirmWithResend(target, before, resend);
+    // No new history row, only an earlier visit: that is a likelihood, not a
+    // sighting. Where window titles can be read, one that names the visit
+    // settles it.
+    if (confirmation.status === "seen_before" && windowTitlesAvailable()) {
+      const titles = await getLogosWindowTitles();
+      if (windowTitleShows(titles, confirmation.visit)) {
+        confirmation = { status: "already_open", visit: confirmation.visit };
+      }
+    }
+    return { success: true as const, confirmation };
   });
 }
 
