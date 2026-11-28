@@ -249,17 +249,76 @@ async function captureWindowWindows(
   return JSON.parse(decodeHelperLines(stdout)[0] ?? "") as WindowsCaptureMeta;
 }
 
+// Prints the title of every visible top-level window that belongs to Logos or
+// Verbum, front to back, one Base64 line each (see decodeHelperLines).
+// Get-Process alone gives one "main" window per process, so with a floating
+// window open only one of the two titles was reported, and which one changed
+// with whichever was used last. If the window enumeration cannot be compiled
+// (a locked-down PowerShell), that single title is the fallback. The trailing
+// `exit 0` matters: when only one of the two process names exists,
+// Get-Process records a (suppressed) error and powershell.exe would otherwise
+// exit 1, making execFile throw despite valid output.
+const PS_WINDOW_TITLES_SOURCE = `
+$procs = @(Get-Process -Name Logos, Verbum -ErrorAction SilentlyContinue)
+$titles = @()
+try {
+  Add-Type -ErrorAction Stop @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class LogosMcpWindowList {
+  private delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLengthW(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(IntPtr hWnd, StringBuilder text, int maxCount);
+  public static string[] Titles(int[] processIds) {
+    var wanted = new HashSet<uint>();
+    foreach (int id in processIds) wanted.Add((uint)id);
+    var titles = new List<string>();
+    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+      uint processId;
+      GetWindowThreadProcessId(hWnd, out processId);
+      if (!wanted.Contains(processId) || !IsWindowVisible(hWnd)) return true;
+      int length = GetWindowTextLengthW(hWnd);
+      if (length <= 0) return true;
+      var text = new StringBuilder(length + 1);
+      GetWindowTextW(hWnd, text, text.Capacity);
+      string title = text.ToString().Trim();
+      if (title.Length > 0 && !titles.Contains(title)) titles.Add(title);
+      return true;
+    }, IntPtr.Zero);
+    return titles.ToArray();
+  }
+}
+"@
+  $titles = [LogosMcpWindowList]::Titles([int[]]@($procs | ForEach-Object { $_.Id }))
+} catch {
+  $titles = @($procs | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object { $_.MainWindowTitle })
+}
+foreach ($t in $titles) { [Console]::Out.WriteLine([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($t))) }
+exit 0
+`;
+
+/**
+ * A PowerShell script as the value for `-EncodedCommand` (Base64 of its
+ * UTF-16LE text), which carries quotes and line breaks through the command
+ * line untouched.
+ *
+ * @param script - The script source.
+ * @returns The encoded command.
+ */
+export function encodePowerShellCommand(script: string): string {
+  return Buffer.from(script, "utf16le").toString("base64");
+}
+
 async function getLogosWindowTitlesWindows(): Promise<string[]> {
   const { stdout } = await execFileAsync("powershell.exe", [
     "-NoProfile",
     "-NonInteractive",
-    "-Command",
-    // The trailing `exit 0` matters: when only one of the two process names
-    // exists, Get-Process records a (suppressed) error and powershell.exe
-    // would otherwise exit 1, making execFile throw despite valid output.
-    "Get-Process -Name Logos, Verbum -ErrorAction SilentlyContinue | " +
-      "Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | " +
-      "ForEach-Object { [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($_.MainWindowTitle)) }; exit 0",
+    "-EncodedCommand", encodePowerShellCommand(PS_WINDOW_TITLES_SOURCE),
   ]);
   return decodeHelperLines(stdout);
 }

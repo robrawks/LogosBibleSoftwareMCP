@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decodeHelperLines } from "../src/services/screenshot-capture.js";
+import { decodeHelperLines, encodePowerShellCommand } from "../src/services/screenshot-capture.js";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
@@ -22,5 +22,14 @@ describe("decodeHelperLines", () => {
   it("carries the capture helper's JSON, accents included", () => {
     const meta = { title: "Sabiduría 7:1 | λόγος", x: 10, y: 20, width: 1453, height: 865 };
     expect(JSON.parse(decodeHelperLines(b64(JSON.stringify(meta)))[0])).toEqual(meta);
+  });
+});
+
+describe("encodePowerShellCommand", () => {
+  it("encodes a script as Base64 of UTF-16LE, as -EncodedCommand expects", () => {
+    const script = 'Add-Type @"\nusing System;\n"@\n$t = "ἀρνίον"\nexit 0\n';
+    const encoded = encodePowerShellCommand(script);
+    expect(encoded).toMatch(/^[A-Za-z0-9+/]+=*$/);
+    expect(Buffer.from(encoded, "base64").toString("utf16le")).toBe(script);
   });
 });
