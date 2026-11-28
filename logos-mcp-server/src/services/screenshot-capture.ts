@@ -151,7 +151,8 @@ async function getMainWindow(): Promise<LogosWindow | null> {
 // Finds the Logos/Verbum main window, renders it into a bitmap with
 // PrintWindow(PW_RENDERFULLCONTENT) — works while occluded or unfocused,
 // though not while minimized — optionally downscales to -MaxWidth, saves a
-// PNG to -OutPath, and prints window metadata as one JSON line on stdout.
+// PNG to -OutPath, and prints window metadata as one line on stdout: JSON,
+// Base64-encoded (see decodeHelperLines).
 const PS_CAPTURE_SOURCE = `
 param(
   [Parameter(Mandatory=$true)][string]$OutPath,
@@ -196,8 +197,26 @@ if ($MaxWidth -gt 0 -and $bmp.Width -gt $MaxWidth) {
 $bmp.Save($OutPath, [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
 $meta = @{ title = $proc.MainWindowTitle; x = $rect.Left; y = $rect.Top; width = $w; height = $h }
-[Console]::Out.WriteLine((ConvertTo-Json $meta -Compress))
+$json = ConvertTo-Json $meta -Compress
+[Console]::Out.WriteLine([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json)))
 `;
+
+/**
+ * Text lines from a Windows PowerShell helper that prints each line as the
+ * Base64 of its UTF-8 bytes. PowerShell writes redirected output in the
+ * console's legacy code page, which turns every character outside it into
+ * "?": a window titled "Bible Word Study | ἀρνίον" arrived as "Bible Word
+ * Study | ??????". Base64 is plain ASCII, so it survives any code page.
+ *
+ * @param stdout - The helper's standard output.
+ * @returns The decoded lines, trimmed, without empty ones.
+ */
+export function decodeHelperLines(stdout: string): string[] {
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => Buffer.from(line.trim(), "base64").toString("utf8").trim())
+    .filter(Boolean);
+}
 
 interface WindowsCaptureMeta {
   title: string;
@@ -227,7 +246,7 @@ async function captureWindowWindows(
     "-OutPath", tempPath,
     "-MaxWidth", String(maxWidth),
   ]);
-  return JSON.parse(stdout.trim()) as WindowsCaptureMeta;
+  return JSON.parse(decodeHelperLines(stdout)[0] ?? "") as WindowsCaptureMeta;
 }
 
 async function getLogosWindowTitlesWindows(): Promise<string[]> {
@@ -240,12 +259,9 @@ async function getLogosWindowTitlesWindows(): Promise<string[]> {
     // would otherwise exit 1, making execFile throw despite valid output.
     "Get-Process -Name Logos, Verbum -ErrorAction SilentlyContinue | " +
       "Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | " +
-      "ForEach-Object { $_.MainWindowTitle }; exit 0",
+      "ForEach-Object { [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($_.MainWindowTitle)) }; exit 0",
   ]);
-  return stdout
-    .split(/\r?\n/)
-    .map((t) => t.trim())
-    .filter(Boolean);
+  return decodeHelperLines(stdout);
 }
 
 /**
