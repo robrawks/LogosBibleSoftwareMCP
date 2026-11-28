@@ -43,6 +43,30 @@ const BOOK_TO_LOGOS: Record<string, string> = {
   "Haggai": "Hag",
   "Zechariah": "Zec",
   "Malachi": "Mal",
+  // Deuterocanonical books, named as in logos-books.ts (Logos numbers 40-60).
+  // Each abbreviation was checked on Verbum 55 in a passage link, a resource
+  // link and a guide link. Psalm 151 has no entry: "Psalm 151:2" parses as
+  // Psalms 151:2, and Logos opens Psalm 151 for "Ps151.2".
+  "Tobit": "Tob",
+  "Judith": "Jdt",
+  "Greek Esther": "AddEsth",
+  "Wisdom of Solomon": "Wis",
+  "Sirach": "Sir",
+  "Baruch": "Bar",
+  "Letter of Jeremiah": "LetJer",
+  "Song of Three Youths": "SongThr",
+  "Susanna": "Sus",
+  "Bel and the Dragon": "Bel",
+  "1 Maccabees": "1Mac",
+  "2 Maccabees": "2Mac",
+  "1 Esdras": "1Esd",
+  "Prayer of Manasseh": "PrMan",
+  "3 Maccabees": "3Mac",
+  "2 Esdras": "2Esd",
+  "4 Maccabees": "4Mac",
+  "Odes": "Odes",
+  "Psalms of Solomon": "PsSol",
+  "Epistle to the Laodiceans": "Laod",
   "Matthew": "Mt",
   "Mark": "Mk",
   "Luke": "Lk",
@@ -260,13 +284,61 @@ for (const [abbr, canonical] of Object.entries(LOGOS_TO_BOOK)) {
   if (!NAME_LOOKUP.has(normalizeName(abbr))) NAME_LOOKUP.set(normalizeName(abbr), canonical);
 }
 
-// Single-chapter books: when user writes "Jude 4", it means chapter 1 verse 4
-const SINGLE_CHAPTER_BOOKS = new Set([
-  "Obadiah",
-  "Philemon",
-  "2 John",
-  "3 John",
-  "Jude",
+// Names and abbreviations of the deuterocanonical books, in English and
+// Spanish, plus "Apocalypse" for Revelation. Numbered books are listed with
+// and without the space after the number. Existing names win a collision
+// (none known), so nothing that resolved before changes.
+const DEUTEROCANON_ALIASES: Record<string, string> = {
+  "Tob": "Tobit", "Tb": "Tobit", "Tobias": "Tobit", "Tobías": "Tobit",
+  "Jdt": "Judith", "Jth": "Judith", "Jdth": "Judith", "Judit": "Judith",
+  "Additions to Esther": "Greek Esther", "Add Esth": "Greek Esther", "Add Es": "Greek Esther",
+  "Rest of Esther": "Greek Esther",
+  "Wisdom": "Wisdom of Solomon", "Wis": "Wisdom of Solomon", "Wisd": "Wisdom of Solomon", "Ws": "Wisdom of Solomon",
+  "Sabiduría": "Wisdom of Solomon", "Sab": "Wisdom of Solomon", "Sb": "Wisdom of Solomon",
+  "Sir": "Sirach", "Ecclesiasticus": "Sirach", "Ecclus": "Sirach", "Ben Sira": "Sirach",
+  "Eclesiástico": "Sirach", "Eclo": "Sirach", "Sirácida": "Sirach", "Sirácides": "Sirach",
+  "Bar": "Baruch", "Baruc": "Baruch", "Ba": "Baruch",
+  "Let Jer": "Letter of Jeremiah", "Ep Jer": "Letter of Jeremiah", "Epistle of Jeremiah": "Letter of Jeremiah",
+  "Epistle of Jeremy": "Letter of Jeremiah", "Carta de Jeremías": "Letter of Jeremiah",
+  "Song of the Three Young Men": "Song of Three Youths", "Song of the Three Holy Children": "Song of Three Youths",
+  "Song of the Three": "Song of Three Youths", "Song of Three": "Song of Three Youths",
+  "Prayer of Azariah": "Song of Three Youths", "Pr Azar": "Song of Three Youths", "Song Thr": "Song of Three Youths",
+  "Sus": "Susanna", "Susana": "Susanna",
+  "Bel": "Bel and the Dragon", "Bel y el Dragón": "Bel and the Dragon",
+  "1 Macc": "1 Maccabees", "1Macc": "1 Maccabees", "1 Mac": "1 Maccabees", "1 Mc": "1 Maccabees", "1Mc": "1 Maccabees",
+  "1 Macabeos": "1 Maccabees", "1Macabeos": "1 Maccabees", "1 M": "1 Maccabees", "1M": "1 Maccabees",
+  "2 Macc": "2 Maccabees", "2Macc": "2 Maccabees", "2 Mac": "2 Maccabees", "2 Mc": "2 Maccabees", "2Mc": "2 Maccabees",
+  "2 Macabeos": "2 Maccabees", "2Macabeos": "2 Maccabees", "2 M": "2 Maccabees", "2M": "2 Maccabees",
+  "3 Macc": "3 Maccabees", "3Macc": "3 Maccabees", "3 Mac": "3 Maccabees", "3 Macabeos": "3 Maccabees",
+  "4 Macc": "4 Maccabees", "4Macc": "4 Maccabees", "4 Mac": "4 Maccabees", "4 Macabeos": "4 Maccabees",
+  "1 Esd": "1 Esdras", "1 Esdr": "1 Esdras", "1Esdr": "1 Esdras", "1Esdras": "1 Esdras",
+  "2 Esd": "2 Esdras", "2 Esdr": "2 Esdras", "2Esdr": "2 Esdras", "2Esdras": "2 Esdras",
+  "1Maccabees": "1 Maccabees", "2Maccabees": "2 Maccabees", "3Maccabees": "3 Maccabees", "4Maccabees": "4 Maccabees",
+  "Pr Man": "Prayer of Manasseh", "Prayer of Manasses": "Prayer of Manasseh", "Oración de Manasés": "Prayer of Manasseh",
+  "Ode": "Odes",
+  "Pss Sol": "Psalms of Solomon", "Ps Sol": "Psalms of Solomon",
+  "Laodiceans": "Epistle to the Laodiceans", "Laod": "Epistle to the Laodiceans", "Ep Lao": "Epistle to the Laodiceans",
+  "Apocalypse": "Revelation",
+};
+for (const [alias, canonical] of Object.entries(DEUTEROCANON_ALIASES)) {
+  if (!NAME_LOOKUP.has(normalizeName(alias))) NAME_LOOKUP.set(normalizeName(alias), canonical);
+}
+
+// Single-chapter books and the number Logos gives that chapter: "Jude 4"
+// means chapter 1 verse 4. The Letter of Jeremiah's one chapter is numbered 6
+// (it follows Baruch 1-5), so "Letter of Jeremiah 4" is 6:4.
+const SINGLE_CHAPTER_BOOKS: Map<string, number> = new Map([
+  ["Obadiah", 1],
+  ["Philemon", 1],
+  ["2 John", 1],
+  ["3 John", 1],
+  ["Jude", 1],
+  ["Letter of Jeremiah", 6],
+  ["Song of Three Youths", 1],
+  ["Susanna", 1],
+  ["Bel and the Dragon", 1],
+  ["Prayer of Manasseh", 1],
+  ["Epistle to the Laodiceans", 1],
 ]);
 
 // ─── Helper: resolve book name ──────────────────────────────────────────────
@@ -313,26 +385,29 @@ export function parseReference(input: string): ParsedReference {
     throw new Error(`Unknown book: "${rawBook}"`);
   }
 
-  const isSingleChapter = SINGLE_CHAPTER_BOOKS.has(book);
+  const onlyChapter = SINGLE_CHAPTER_BOOKS.get(book);
 
   // Parse based on what was captured
-  if (isSingleChapter) {
+  if (onlyChapter !== undefined) {
+    // A chapter written as 1 means the book's one chapter, whatever its
+    // number ("Letter of Jeremiah 1:4" is 6:4).
+    const ch = (n: number) => (n === 1 ? onlyChapter : n);
     // For single-chapter books: "Jude 4" = ch1 v4, "Jude 4-6" = ch1 v4-6
     if (num2 === undefined && num3 === undefined) {
       // "Jude 4" -> chapter 1, verse 4
-      return { book, chapter: 1, verse: num1 };
+      return { book, chapter: onlyChapter, verse: num1 };
     } else if (num2 !== undefined && num3 === undefined) {
       // "Jude 1:4" -> chapter 1, verse 4
-      return { book, chapter: num1, verse: num2 };
+      return { book, chapter: ch(num1), verse: num2 };
     } else if (num2 === undefined && num3 !== undefined) {
       // "Jude 4-6" -> chapter 1, verse 4, endVerse 6
-      return { book, chapter: 1, verse: num1, endChapter: 1, endVerse: num3 };
+      return { book, chapter: onlyChapter, verse: num1, endChapter: onlyChapter, endVerse: num3 };
     } else {
       // "Jude 1:4-6" or "Jude 1:4-2:3" (unlikely for single chapter)
       if (num4 !== undefined) {
-        return { book, chapter: num1, verse: num2, endChapter: num3, endVerse: num4 };
+        return { book, chapter: ch(num1), verse: num2, endChapter: ch(num3 as number), endVerse: num4 };
       } else {
-        return { book, chapter: num1, verse: num2, endChapter: num1, endVerse: num3 };
+        return { book, chapter: ch(num1), verse: num2, endChapter: ch(num1), endVerse: num3 };
       }
     }
   }
@@ -358,8 +433,31 @@ export function parseReference(input: string): ParsedReference {
 
 // ─── toLogosUrlRef ──────────────────────────────────────────────────────────
 
+// Chapters that Catholic Bibles count inside Daniel and Baruch but that Logos
+// links only reach as books of their own: a link to "Da13.2" or "Bar6.2"
+// opens nothing (Verbum 55, even in the RSVCE), while "Sus1.2" and
+// "LetJer6.2" open Daniel 13:2 and Baruch 6:2 there. Verse numbers are the
+// same on both sides. Esther 11-16 and the additions inside Daniel 3 number
+// their verses differently and are not translated.
+const CATHOLIC_CHAPTERS: Record<string, { book: string; chapter: number }> = {
+  "Daniel 13": { book: "Susanna", chapter: 1 },
+  "Daniel 14": { book: "Bel and the Dragon", chapter: 1 },
+  "Baruch 6": { book: "Letter of Jeremiah", chapter: 6 },
+};
+
+function toLinkVersification(ref: ParsedReference): ParsedReference {
+  const mapped = CATHOLIC_CHAPTERS[`${ref.book} ${ref.chapter}`];
+  if (!mapped || (ref.endChapter !== undefined && ref.endChapter !== ref.chapter)) return ref;
+  return {
+    ...ref,
+    book: mapped.book,
+    chapter: mapped.chapter,
+    endChapter: ref.endChapter === undefined ? undefined : mapped.chapter,
+  };
+}
+
 export function toLogosUrlRef(input: string): string {
-  const ref = parseReference(input);
+  const ref = toLinkVersification(parseReference(input));
   const abbr = BOOK_TO_LOGOS[ref.book];
   if (!abbr) throw new Error(`No Logos abbreviation for: "${ref.book}"`);
 
