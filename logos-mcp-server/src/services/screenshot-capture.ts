@@ -14,7 +14,7 @@
 
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { readFile, unlink } from "fs/promises";
 import { join } from "path";
 import { toLogosUrlRef } from "./reference-parser.js";
@@ -26,7 +26,7 @@ import {
   buildGuideUrl,
   buildSearchUrl,
 } from "./logos-urls.js";
-import { isKnowledgeId, resolveKnowledgeId } from "./knowledge-lookup.js";
+import { isKnowledgeId, resolveKnowledgeId, resolveGuideTarget } from "./knowledge-lookup.js";
 import { withUiLock } from "../utils/ui-lock.js";
 import {
   HELPER_CACHE_DIR,
@@ -37,7 +37,7 @@ import {
   DEFAULT_CAPTURE_WAIT_MS,
   MAX_CAPTURE_WAIT_MS,
 } from "../config.js";
-import type { LogosWindow, ScreenshotResult, CaptureToolType } from "../types.js";
+import type { LogosWindow, ScreenshotResult, CaptureToolType, GuideTarget } from "../types.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -61,7 +61,7 @@ int main(int argc, const char * argv[]) {
         NSMutableArray *results = [NSMutableArray array];
         for (NSDictionary *window in windows) {
             NSString *ownerName = window[@"kCGWindowOwnerName"];
-            if ([ownerName containsString:@"Logos"]) {
+            if ([ownerName containsString:@"Logos"] || [ownerName containsString:@"Verbum"]) {
                 NSDictionary *bounds = window[@"kCGWindowBounds"];
                 [results addObject:@{
                     @"owner": ownerName ?: @"",
@@ -85,10 +85,25 @@ int main(int argc, const char * argv[]) {
 
 // ─── Helper compilation ─────────────────────────────────────────────────────
 
-/** Compile the CGWindowList helper if missing (exported so installers can pre-build it). */
+function readFileOrNull(path: string): string | null {
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compile the CGWindowList helper when it is missing or was built from an
+ * older source (exported so installers can pre-build it). The source is kept
+ * next to the binary, so a helper cached by an earlier server version is
+ * rebuilt once after an upgrade instead of being used forever.
+ */
 export async function ensureHelper(): Promise<void> {
-  if (!existsSync(WINDOW_HELPER_BIN)) {
-    mkdirSync(HELPER_CACHE_DIR, { recursive: true, mode: 0o700 });
+  const haveBinary = existsSync(WINDOW_HELPER_BIN);
+  if (haveBinary && readFileOrNull(WINDOW_HELPER_SRC) === OBJ_C_SOURCE) return;
+  mkdirSync(HELPER_CACHE_DIR, { recursive: true, mode: 0o700 });
+  try {
     writeFileSync(WINDOW_HELPER_SRC, OBJ_C_SOURCE);
     await execFileAsync("clang", [
       "-framework", "CoreGraphics",
@@ -96,6 +111,11 @@ export async function ensureHelper(): Promise<void> {
       "-o", WINDOW_HELPER_BIN,
       WINDOW_HELPER_SRC,
     ]);
+  } catch (e) {
+    // Forget the source so the next call tries again; meanwhile an older
+    // helper that still works beats none.
+    rmSync(WINDOW_HELPER_SRC, { force: true });
+    if (!haveBinary) throw e;
   }
 }
 
@@ -107,12 +127,17 @@ export async function getLogosWindows(): Promise<LogosWindow[]> {
   return JSON.parse(stdout.trim()) as LogosWindow[];
 }
 
+/** Whether a window title is that of the Logos (or Verbum) main window. */
+export function isMainWindowName(name: string | undefined): boolean {
+  return Boolean(name) && /Logos|Verbum/.test(name as string);
+}
+
 async function getMainWindow(): Promise<LogosWindow | null> {
   const windows = await getLogosWindows();
   if (windows.length === 0) return null;
 
-  // Prefer the window with "Logos" in its name
-  const named = windows.find((w) => w.name && w.name.includes("Logos"));
+  // Prefer the app's main window, which carries the app name in its title
+  const named = windows.find((w) => isMainWindowName(w.name));
   if (named) return named;
 
   // Fall back to largest by area
@@ -295,13 +320,19 @@ export function buildNavigationUrl(
 
     case "guide": {
       if (!options.reference) {
-        throw new Error("Guide panel requires a Bible reference");
+        throw new Error("Guide panel requires a Bible reference (or a topic for Topic Guide)");
       }
       if (!options.guideType) {
         throw new Error("Guide panel requires a guide_type (e.g., 'Exegetical Guide')");
       }
+      // A guide opens on a Bible reference or, for topic-style guides, on a
+      // knowledge-base ID; captureLogosPanel resolves a topic name to one
+      // before calling this.
+      const target: GuideTarget = isKnowledgeId(options.reference)
+        ? { kind: "kb", id: options.reference.trim() }
+        : { kind: "bible", reference: options.reference };
       return {
-        url: buildGuideUrl(options.guideType, { kind: "bible", reference: options.reference }),
+        url: buildGuideUrl(options.guideType, target),
         description: `${options.guideType}: ${options.reference}`,
       };
     }
@@ -445,6 +476,21 @@ async function captureLogosPanelUnlocked(
     } else if (resolution.status === "not_found") {
       return { success: false, error: `No Factbook entry named "${options.reference}".` };
     } else {
+      return { success: false, error: resolution.message };
+    }
+  }
+  // Likewise a topic name for a topic-style guide ("Topic Guide" on
+  // "Sabbath"); Bible references pass through untouched.
+  if (panelType === "guide" && options.reference && options.guideType && !isKnowledgeId(options.reference)) {
+    const resolution = resolveGuideTarget(options.guideType, options.reference);
+    if (resolution.status === "resolved") {
+      navOptions = { ...options, reference: resolution.entry.id };
+    } else if (resolution.status === "ambiguous") {
+      const ids = resolution.matches.map((m) => m.id).join(", ");
+      return { success: false, error: `"${options.reference}" matches several entries (${ids}); pass one of these IDs as the reference.` };
+    } else if (resolution.status === "not_found") {
+      return { success: false, error: `No ${options.guideType} subject named "${options.reference}".` };
+    } else if (resolution.status !== "bible") {
       return { success: false, error: resolution.message };
     }
   }

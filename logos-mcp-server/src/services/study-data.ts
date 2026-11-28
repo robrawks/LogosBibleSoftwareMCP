@@ -361,8 +361,12 @@ export function getReadingHistory(options: {
     let sql = "SELECT Id, Title, Subtitle, LastVisited, Bookmark FROM History WHERE IsDeleted = 0";
     const params: unknown[] = [];
     if (options.since) {
+      // Text comparison against "2026-10-15T06:58:20Z". A trailing "Z" on a
+      // shorter `since` ("…T06:58Z") would sort after the ":" or "." that
+      // follows in the stored value and drop visits from that minute or
+      // second, so compare on the bare prefix.
       sql += " AND LastVisited >= ?";
-      params.push(options.since);
+      params.push(options.since.trim().replace(/Z$/i, ""));
     }
     if (options.resourceId) {
       // Exact ID match: "Resource|Id=LLS:LEB|…" but not "…Id=LLS:LEB2|…".
@@ -460,7 +464,9 @@ function safeDecode(value: string): string {
 // bookmark fields (a guide's Key) and not others (a Factbook ReportId).
 function storedEquals(stored: string | undefined, wanted: string, ignoreCase = false): boolean {
   if (stored === undefined) return false;
-  const norm = (s: string) => (ignoreCase ? s.trim().toLowerCase() : s);
+  // NFC: the same accented or pointed word can arrive composed from one
+  // source and decomposed from another (Greek and Hebrew lemmas).
+  const norm = (s: string) => (ignoreCase ? s.trim().toLowerCase() : s).normalize("NFC");
   return [stored, safeDecode(stored)].some((s) => norm(s) === norm(wanted));
 }
 
@@ -598,24 +604,50 @@ export function snapshotHistory(target: HistoryTarget): HistorySnapshot | null {
 }
 
 /**
+ * How recent an earlier visit must be for an open that added no history row
+ * to be reported as "seen_before". A visit from months ago says nothing about
+ * what is open now: its tab is long closed, and a busy Logos that ignored the
+ * link would otherwise be reported as most likely showing it.
+ */
+export const SEEN_BEFORE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Options for `waitForHistoryVisit`. */
+export interface WaitOptions {
+  timeoutMs?: number;
+  intervalMs?: number;
+  seenBeforeMaxAgeMs?: number;
+  now?: number;
+}
+
+/**
  * Logos records each resource, guide, Factbook entry and search it opens in
  * history.db (design doc F12); when it is busy a link can do nothing at all
  * (F20). Polls history.db (read-only) until a row for `target` appears that
  * is not in `before`. A changed LastVisited on an existing row is ignored:
  * Logos bumps it on the row the user leaves. If Logos was already at the
  * location it adds no row, so that case waits only briefly and reports
- * "already_open". A failed read while polling counts as "not yet".
+ * "already_open". When no row appears and Logos was somewhere else, but the
+ * history already holds an earlier visit to the location, the outcome is
+ * "seen_before": Logos also adds no row when it switches to a tab that is
+ * still open, so that is the likeliest explanation, though a busy Logos that
+ * ignored the link looks the same. Only a recent earlier visit counts (see
+ * `SEEN_BEFORE_MAX_AGE_MS`): the tab of an old one has probably been closed.
+ * A failed read while polling counts as "not yet".
  *
  * @param target - What the link opened.
  * @param before - The snapshot from `snapshotHistory`; null yields `unavailable`.
  * @param options.timeoutMs - Defaults to 8000 (2000 when already showing).
  * @param options.intervalMs - Poll interval; defaults to 500.
+ * @param options.seenBeforeMaxAgeMs - How recent an earlier visit must be to
+ *   count as "seen_before"; defaults to `SEEN_BEFORE_MAX_AGE_MS`.
+ * @param options.now - The current time in ms, for judging that age;
+ *   defaults to the clock.
  * @returns The confirmation outcome. Never throws.
  */
 export async function waitForHistoryVisit(
   target: HistoryTarget,
   before: HistorySnapshot | null,
-  options: { timeoutMs?: number; intervalMs?: number } = {}
+  options: WaitOptions = {}
 ): Promise<HistoryConfirmation> {
   if (before === null) return { status: "unavailable" };
   const timeoutMs = options.timeoutMs ?? (before.alreadyShowing ? 2000 : 8000);
@@ -639,10 +671,50 @@ export async function waitForHistoryVisit(
     );
     if (fresh) return { status: "confirmed", visit: historyRowToVisit(fresh) };
     if (Date.now() >= deadline) {
-      return before.alreadyShowing
-        ? { status: "already_open", visit: before.alreadyShowing }
-        : { status: "unconfirmed" };
+      if (before.alreadyShowing) return { status: "already_open", visit: before.alreadyShowing };
+      // Rows come oldest first; the last earlier visit to this location wins.
+      // LastVisited is when Logos last left that row, so a tab that has sat
+      // open and untouched for longer than the window is missed: that costs
+      // only the friendlier wording, never a real confirmation.
+      const oldest = (options.now ?? Date.now()) - (options.seenBeforeMaxAgeMs ?? SEEN_BEFORE_MAX_AGE_MS);
+      const earlier = rows
+        .filter((r) => before.ids.has(r.Id) && matchesLocation(splitBookmark(r.Bookmark), target))
+        .filter((r) => Date.parse(r.LastVisited) >= oldest)
+        .pop();
+      return earlier ? { status: "seen_before", visit: historyRowToVisit(earlier) } : { status: "unconfirmed" };
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+/**
+ * `waitForHistoryVisit`, sending the link once more when the first wait ends
+ * without a new history row. On macOS a guide sometimes opens as an empty tab
+ * on the first try and fills in when the same link is sent again. Rows that
+ * arrive late from the first send still count: both waits compare against the
+ * same snapshot.
+ *
+ * @param target - What the link opens.
+ * @param before - The snapshot taken before the first send.
+ * @param resend - Sends the link again and resolves to whether that worked;
+ *   null to wait once only.
+ * @param options.retryTimeoutMs - Second wait; defaults to 4000.
+ * @returns The outcome of the last wait. Never throws.
+ */
+export async function confirmWithResend(
+  target: HistoryTarget,
+  before: HistorySnapshot | null,
+  resend: (() => Promise<boolean>) | null,
+  options: WaitOptions & { retryTimeoutMs?: number } = {}
+): Promise<HistoryConfirmation> {
+  const first = await waitForHistoryVisit(target, before, options);
+  if (resend === null || (first.status !== "unconfirmed" && first.status !== "seen_before")) return first;
+  let sent = false;
+  try {
+    sent = await resend();
+  } catch {
+    // a failed resend leaves the first outcome standing
+  }
+  if (!sent) return first;
+  return waitForHistoryVisit(target, before, { ...options, timeoutMs: options.retryTimeoutMs ?? 4000 });
 }

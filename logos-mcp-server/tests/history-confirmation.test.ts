@@ -14,6 +14,10 @@ import type { HistoryTarget } from "../src/types.js";
 type StudyData = typeof import("../src/services/study-data.js");
 
 const FAST = { timeoutMs: 60, intervalMs: 10 };
+// The fixtures' visits are from the morning of 2026-10-15; an earlier visit
+// only counts as "seen before" within a day of the current time.
+const THAT_MORNING = Date.parse("2026-10-15T08:00:00Z");
+const RECENT = { ...FAST, now: THAT_MORNING };
 
 const resource = (resourceId: string, reference?: string): HistoryTarget => ({ kind: "resource", resourceId, reference });
 const bibleGuide = (guideTitle: string, reference: string): HistoryTarget => ({
@@ -307,5 +311,147 @@ describe("history confirmation when history.db cannot be read", () => {
     } finally {
       writeFileSync(historyPath, good);
     }
+  });
+});
+
+// Issue #19 (macOS): opening something whose tab is still open, but which is
+// not where Logos last arrived, adds no history row.
+describe("history confirmation when the location is in the history but Logos is elsewhere", () => {
+  let dirs: FixtureDirs;
+  let studyData: StudyData;
+  let historyPath: string;
+
+  beforeAll(async () => {
+    ({ dirs, historyPath } = historyFixture(
+      `INSERT INTO History (Id, Title, Subtitle, LastVisited, Bookmark) VALUES
+         ('g1', 'Exegetical Guide', 'John 5:14', '2026-10-15T06:50:00Z', '${EXEGETICAL_JN_5_14}'),
+         ('r1', 'LEB', 'John 5:1', '2026-10-15T06:55:00Z', 'Resource|Id=LLS:LEB|Reference=bible+leb2.64.5.1'),
+         ('r2', 'LEB', 'Acts 2:1', '2026-10-15T06:56:00Z', 'Resource|Id=LLS:LEB|Reference=bible+leb2.65.2.1');`
+    ));
+    useFixtureDirs(dirs);
+    studyData = await import("../src/services/study-data.js");
+  });
+  afterAll(() => cleanupFixtureDirs(dirs));
+
+  it("says the location was seen before rather than plain 'unconfirmed'", async () => {
+    const target = bibleGuide("Exegetical Guide", "John 5:14");
+    const before = studyData.snapshotHistory(target);
+    expect(before?.alreadyShowing).toBeNull(); // r2 is where Logos last arrived
+    const r = await studyData.waitForHistoryVisit(target, before, RECENT);
+    expect(r.status === "seen_before" && r.visit.id).toBe("g1");
+  });
+
+  it("does not count an old visit, whose tab has probably been closed", async () => {
+    // Otherwise a busy Logos that ignored the link would be reported as most
+    // likely showing something it last showed months ago.
+    const target = bibleGuide("Exegetical Guide", "John 5:14");
+    const before = studyData.snapshotHistory(target);
+    const weeksLater = { ...FAST, now: Date.parse("2026-11-28T08:00:00Z") };
+    expect(await studyData.waitForHistoryVisit(target, before, weeksLater)).toEqual({ status: "unconfirmed" });
+    const justInside = { ...FAST, now: Date.parse("2026-10-16T06:49:00Z") }; // g1 was left at 06:50 the day before
+    expect((await studyData.waitForHistoryVisit(target, before, justInside)).status).toBe("seen_before");
+    const justOutside = { ...FAST, now: Date.parse("2026-10-16T06:51:00Z") };
+    expect((await studyData.waitForHistoryVisit(target, before, justOutside)).status).toBe("unconfirmed");
+  });
+
+  it("picks the latest earlier visit to that location", async () => {
+    addRow(historyPath, "r3", "LEB", "John 5:1", "Resource|Id=LLS:LEB|Reference=bible+leb2.64.5.1");
+    addRow(historyPath, "r4", "LEB", "Acts 3:1", "Resource|Id=LLS:LEB|Reference=bible+leb2.65.3.1");
+    const target = resource("LLS:LEB", "John 5:1");
+    const before = studyData.snapshotHistory(target);
+    const r = await studyData.waitForHistoryVisit(target, before, RECENT);
+    expect(r.status === "seen_before" && r.visit.id).toBe("r3");
+  });
+
+  it("stays 'unconfirmed' for a location Logos has never recorded", async () => {
+    const target = bibleGuide("Exegetical Guide", "John 6:1");
+    const before = studyData.snapshotHistory(target);
+    expect(await studyData.waitForHistoryVisit(target, before, FAST)).toEqual({ status: "unconfirmed" });
+  });
+
+  it("still confirms when Logos does write a new row", async () => {
+    const target = bibleGuide("Exegetical Guide", "John 5:14");
+    const before = studyData.snapshotHistory(target);
+    setTimeout(() => addRow(historyPath, "g2", "Exegetical Guide", "John 5:14", EXEGETICAL_JN_5_14), 50);
+    const r = await studyData.waitForHistoryVisit(target, before, { timeoutMs: 3000, intervalMs: 20 });
+    expect(r.status === "confirmed" && r.visit.id).toBe("g2");
+  });
+});
+
+describe("confirmWithResend", () => {
+  let dirs: FixtureDirs;
+  let studyData: StudyData;
+  let historyPath: string;
+  const QUICK = { timeoutMs: 60, retryTimeoutMs: 3000, intervalMs: 10, now: THAT_MORNING };
+
+  beforeAll(async () => {
+    ({ dirs, historyPath } = historyFixture(
+      `INSERT INTO History (Id, Title, Subtitle, LastVisited, Bookmark) VALUES
+         ('r1', 'LEB', 'John 5:1', '2026-10-15T06:55:00Z', 'Resource|Id=LLS:LEB|Reference=bible+leb2.64.5.1');`
+    ));
+    useFixtureDirs(dirs);
+    studyData = await import("../src/services/study-data.js");
+  });
+  afterAll(() => cleanupFixtureDirs(dirs));
+
+  it("sends the link once more when the first wait is not confirmed, and confirms the second", async () => {
+    // The first send opens an empty guide tab; the second fills it in.
+    const target = bibleGuide("Passage Guide", "John 5:1");
+    const before = studyData.snapshotHistory(target);
+    let resends = 0;
+    const r = await studyData.confirmWithResend(target, before, async () => {
+      resends += 1;
+      addRow(historyPath, "p1", "Passage Guide", "John 5:1", "Guides|Key=BibleReference%7cref%3dbible.64.5.1|TemplateName=PassageGuide");
+      return true;
+    }, QUICK);
+    expect(resends).toBe(1);
+    expect(r.status === "confirmed" && r.visit.id).toBe("p1");
+  });
+
+  it("does not resend once Logos has confirmed or was already there", async () => {
+    let resends = 0;
+    const resend = async () => { resends += 1; return true; };
+    const shown = bibleGuide("Passage Guide", "John 5:1"); // p1 is now the newest row
+    const r = await studyData.confirmWithResend(shown, studyData.snapshotHistory(shown), resend, QUICK);
+    expect(r.status).toBe("already_open");
+    expect(resends).toBe(0);
+  });
+
+  it("keeps the first outcome when resending is off or fails", async () => {
+    const target = resource("LLS:LEB", "John 5:1"); // r1: seen before, not where Logos is
+    const before = studyData.snapshotHistory(target);
+    const fast = { ...QUICK, retryTimeoutMs: 60 };
+    expect((await studyData.confirmWithResend(target, before, null, fast)).status).toBe("seen_before");
+    expect((await studyData.confirmWithResend(target, before, async () => false, fast)).status).toBe("seen_before");
+    expect((await studyData.confirmWithResend(target, before, async () => { throw new Error("no open"); }, fast)).status).toBe("seen_before");
+  });
+
+  it("reports unavailable without resending when there is no history store to check", async () => {
+    let resends = 0;
+    const r = await studyData.confirmWithResend(resource("LLS:LEB"), null, async () => { resends += 1; return true; }, QUICK);
+    expect(r).toEqual({ status: "unavailable" });
+    expect(resends).toBe(0);
+  });
+});
+
+describe("history confirmation and Unicode forms", () => {
+  let dirs: FixtureDirs;
+  let studyData: StudyData;
+
+  beforeAll(async () => {
+    // The stored lemma is decomposed (NFD); the request arrives composed (NFC).
+    const stored = "lemma.lbs.el.ἀγάπη".normalize("NFD");
+    ({ dirs } = historyFixture(
+      `INSERT INTO History (Id, Title, Subtitle, LastVisited, Bookmark) VALUES
+         ('w1', 'Bible Word Study', 'ἀγάπη', '2026-10-15T06:55:00Z', 'Guides|Key=${encodeURIComponent(`Word|lemma=${stored}`)}|TemplateName=BibleWordStudy');`
+    ));
+    useFixtureDirs(dirs);
+    studyData = await import("../src/services/study-data.js");
+  });
+  afterAll(() => cleanupFixtureDirs(dirs));
+
+  it("recognises the word study Logos is already showing whichever form the word is stored in", () => {
+    const target: HistoryTarget = { kind: "guide", guideTitle: "Bible Word Study", lemma: "lemma.lbs.el.ἀγάπη".normalize("NFC") };
+    expect(studyData.snapshotHistory(target)?.alreadyShowing?.id).toBe("w1");
   });
 });

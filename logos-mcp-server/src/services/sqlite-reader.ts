@@ -4,9 +4,10 @@ import { decodeLogosBlob, extractClippingText } from "../utils/clippings.js";
 import { getResourceTitles } from "./catalog-reader.js";
 import type Database from "better-sqlite3";
 import { openDb, escapeLike, hasTable } from "./db.js";
-import { logosRawToHuman, parseLogosBibleRef } from "./logos-books.js";
+import { logosBookNumber, logosRawToHuman, parseLogosBibleRef, rangesOverlap, type LogosBibleRange } from "./logos-books.js";
 import { parseReference, resolveBookName } from "./reference-parser.js";
 import type {
+  ParsedReference,
   ClippingResult,
   HighlightResult,
   FavoriteResult,
@@ -50,18 +51,16 @@ export function getUserHighlights(options: {
   return withResourceTitles(capped);
 }
 
-// Keep highlights whose resolved anchor mentions the requested book, mirroring
-// filterNotesByPassage. Highlights anchored to a resource rather than a Bible
-// text have no reference and are therefore never a passage match.
+// Keep highlights anchored inside the requested passage. Highlights anchored
+// to a resource rather than a Bible text have no reference and are therefore
+// never a passage match.
 function filterHighlightsByPassage(
   highlights: HighlightResult[],
   passage?: string
 ): HighlightResult[] {
   if (!passage) return highlights;
-  const book = extractBookName(passage);
-  if (!book) return highlights;
-  const needle = book.toLowerCase();
-  return highlights.filter((h) => h.reference?.toLowerCase().includes(needle));
+  const wanted = passageRange(passage);
+  return highlights.filter((h) => anchoredWithin(h.rawReferences, wanted));
 }
 
 function queryVisualMarkupHighlights(options: {
@@ -110,19 +109,6 @@ function queryVisualMarkupHighlights(options: {
   }
 }
 
-// NoteAnchorFacetReferences is absent on older notestool.db schemas; probe once
-// per query so a missing table degrades to AnchorsJson parsing instead of throwing.
-function facetReferencesAvailable(db: Database.Database): boolean {
-  try {
-    const row = db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?")
-      .get("NoteAnchorFacetReferences");
-    return row !== undefined;
-  } catch {
-    return false;
-  }
-}
-
 function getHighlightsFromNotes(options: {
   resourceId?: string;
   styleName?: string;
@@ -130,19 +116,9 @@ function getHighlightsFromNotes(options: {
 }): HighlightResult[] {
   const db = openDb(DB_PATHS.notes);
   try {
-    // Logos resolves each anchor itself into NoteAnchorFacetReferences, which
-    // stores the raw reference string plus the book number. Prefer that over
-    // re-parsing AnchorsJson: it is the app's own resolution, and it is the only
-    // place a highlight's passage is recorded at all.
-    //
-    // Correlated scalar subqueries (rather than a join) keep this to one row per
-    // highlight — a highlight with several anchors would otherwise be duplicated.
-    // Ordering by AnchorIndex picks the first anchor deterministically.
-    const facet = facetReferencesAvailable(db)
-      ? `(SELECT f.Reference FROM NoteAnchorFacetReferences f
-           WHERE f.NoteId = n.NoteId ORDER BY f.AnchorIndex LIMIT 1)`
-      : "NULL";
-
+    // Logos resolves each anchor itself into NoteAnchorFacetReferences; the
+    // references are read per note below (getFacetReferences), which keeps
+    // this to one row per highlight even when it has several anchors.
     let sql = `
       SELECT n.NoteId, r.ResourceId, n.AnchorsJson, s.Name AS StyleName, n.ModifiedDate
       FROM Notes n
@@ -172,7 +148,6 @@ function getHighlightsFromNotes(options: {
       AnchorsJson: string | null;
       StyleName: string | null;
       ModifiedDate: string | null;
-      FacetReference: string | null;
     }>;
     const facetRefs = getFacetReferences(db, rows.map((r) => r.NoteId));
 
@@ -533,16 +508,15 @@ export function getUserNotes(options: {
       params.push(`%${escapeLike(options.notebookTitle)}%`);
     }
 
-    if (options.query) {
-      sql += " AND n.ContentRichText LIKE ? ESCAPE '\\'";
-      params.push(`%${escapeLike(options.query)}%`);
-    }
-
     sql += " ORDER BY n.ModifiedDate DESC";
 
-    // The passage filter matches readable references after the query, so the
-    // limit must wait for it — otherwise older matching notes are cut first.
-    if (options.limit && !options.passage) {
+    // The text query and the passage filter both run on the decoded rows
+    // below, so the limit must wait for them — otherwise older matching notes
+    // are cut first. The query is not a SQL LIKE on ContentRichText because
+    // that column is markup: "Run" or "FontSize" would match every note, and
+    // text stored with entities ("God&apos;s") would never match.
+    const filterAfter = Boolean(options.passage || options.query);
+    if (options.limit && !filterAfter) {
       sql += " LIMIT ?";
       params.push(options.limit);
     }
@@ -578,32 +552,53 @@ export function getUserNotes(options: {
       })
       .filter((n) => n.content !== null);
 
-    const filtered = filterNotesByPassage(notes, options.passage);
-    return options.limit && options.passage ? filtered.slice(0, options.limit) : filtered;
+    const needle = options.query?.trim().toLowerCase();
+    const matching = needle ? notes.filter((n) => n.content?.toLowerCase().includes(needle)) : notes;
+    const filtered = filterNotesByPassage(matching, options.passage);
+    return options.limit && filterAfter ? filtered.slice(0, options.limit) : filtered;
   } finally {
     db.close();
   }
 }
 
-// Post-filter notes by the book name of a passage string (e.g. "John 3:16" ->
-// keep notes whose anchorReference mentions "John"). Case-insensitive; when the
-// passage's book name can't be resolved the filter is skipped entirely.
+// Keep notes anchored inside the requested passage.
 function filterNotesByPassage(notes: NoteResult[], passage?: string): NoteResult[] {
   if (!passage) return notes;
-  const book = extractBookName(passage);
-  if (!book) return notes;
-  const needle = book.toLowerCase();
-  return notes.filter((n) => n.anchorReference?.toLowerCase().includes(needle));
+  const wanted = passageRange(passage);
+  return notes.filter((n) => anchoredWithin(n.anchorRawReferences, wanted));
 }
 
-function extractBookName(passage: string): string | null {
+// The Logos range a passage filter asks for: a whole book ("John"), a chapter
+// ("Romans 8") or verses ("Romans 8:28-30"). Matching goes through Logos book
+// numbers, so "John" never picks up 1 John. Throws for an unrecognised
+// passage rather than silently returning everything.
+function passageRange(passage: string): LogosBibleRange {
+  let ref: ParsedReference | null = null;
   try {
-    return parseReference(passage).book;
+    ref = parseReference(passage);
   } catch {
-    // Not a full reference (e.g. just "John" or "1 John") — try resolving the
-    // raw string as a book name.
-    return resolveBookName(passage);
+    // Not a full reference (e.g. just "John" or "1 John"): a bare book name.
   }
+  const bookName = ref?.book ?? resolveBookName(passage);
+  const book = bookName === null ? null : logosBookNumber(bookName);
+  if (book === null) {
+    throw new Error(
+      `Cannot use "${passage}" as a passage filter. Give a book ("John"), a chapter ("Romans 8") or verses ("Romans 8:28-30").`
+    );
+  }
+  if (!ref) return { start: { book }, end: null };
+  return {
+    start: { book, chapter: ref.chapter, verse: ref.verse },
+    end: ref.endChapter === undefined ? null : { book, chapter: ref.endChapter, verse: ref.endVerse },
+  };
+}
+
+// Whether any of an item's raw anchor references overlaps the wanted range.
+function anchoredWithin(rawReferences: string[], wanted: LogosBibleRange): boolean {
+  return rawReferences.some((raw) => {
+    const anchor = parseLogosBibleRef(raw);
+    return anchor !== null && rangesOverlap(anchor, wanted);
+  });
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

@@ -234,6 +234,12 @@ export type HistoryConfirmation =
   | { status: "confirmed"; visit: HistoryVisit }
   /** Logos was already at that location, so it added no history row. */
   | { status: "already_open"; visit: HistoryVisit }
+  /**
+   * No new row, and the location is not where Logos last arrived, but an
+   * earlier visit to it is in the history: its tab is probably still open,
+   * and Logos records nothing when it switches to an open tab.
+   */
+  | { status: "seen_before"; visit: HistoryVisit }
   | { status: "unconfirmed" }
   | { status: "unavailable" };
 

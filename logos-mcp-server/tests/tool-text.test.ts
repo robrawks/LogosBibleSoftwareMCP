@@ -4,6 +4,7 @@ import {
   logosStateText,
   formatKnowledgeChoices,
   windowTitlesAvailable,
+  windowTitleShows,
   openConfirmationText,
 } from "../src/utils/tool-text.js";
 
@@ -100,6 +101,12 @@ describe("openConfirmationText", () => {
     );
   });
 
+  it("says when Logos recorded nothing but has the location in its history", () => {
+    expect(openConfirmationText({ status: "seen_before", visit: guideVisit }, "Exegetical Guide for John 5:14", "guide", "darwin")).toBe(
+      "Sent Exegetical Guide for John 5:14 to Logos. Logos recorded no new visit, which is what happens when that tab is still open: its history already has Exegetical Guide (John 5:14) (last visited 2026-10-15 06:58 UTC), so Logos is most likely showing it. Call get_logos_state to confirm what Logos is showing, or capture_panel_screenshot (panel_type: 'guide') to see the results. If it is not, Logos may be busy; try again once it responds. This only opens the Logos UI on the user's screen — no data is returned to you."
+    );
+  });
+
   it("says when Logos did not confirm", () => {
     expect(openConfirmationText({ status: "unconfirmed" }, "resource `LLS:X`", "resource", "win32")).toBe(
       "Sent resource `LLS:X` to Logos, but Logos did not confirm opening it — Logos may be busy; try again once it responds."
@@ -110,5 +117,37 @@ describe("openConfirmationText", () => {
     expect(openConfirmationText({ status: "unavailable" }, "resource `LLS:X`", "resource", "linux")).toBe(
       "Dispatched to Logos: resource `LLS:X`. This only opens the Logos UI on the user's screen — no data is returned to you."
     );
+  });
+});
+
+describe("windowTitleShows", () => {
+  const visit = {
+    id: "h1",
+    title: "PNTC Jn",
+    subtitle: "John 5:14" as string | null,
+    lastVisited: "2026-10-15T06:58:20Z",
+    kind: "Resource",
+    resourceId: "LLS:29.48.20",
+    rawReference: "bible.64.5.14",
+    reference: "John 5:14",
+  };
+
+  it("needs both the title and the subtitle in one window title", () => {
+    expect(windowTitleShows(["PNTC Jn | John 5:14 - Verbum"], visit)).toBe(true);
+    expect(windowTitleShows(["pntc jn (john 5:14)"], visit)).toBe(true);
+    // The same book at another place is not this visit.
+    expect(windowTitleShows(["PNTC Jn | John 6:1 - Verbum"], visit)).toBe(false);
+    expect(windowTitleShows(["PNTC Jn", "John 5:14"], visit)).toBe(false);
+  });
+
+  it("goes by the title alone when the visit has no subtitle", () => {
+    const factbook = { ...visit, title: "Factbook | Moses", subtitle: null };
+    expect(windowTitleShows(["Factbook | Moses - Logos"], factbook)).toBe(true);
+    expect(windowTitleShows(["Factbook | Aaron - Logos"], factbook)).toBe(false);
+  });
+
+  it("is false when there is nothing to go on", () => {
+    expect(windowTitleShows([], visit)).toBe(false);
+    expect(windowTitleShows(["Logos"], { ...visit, title: " ", subtitle: null })).toBe(false);
   });
 });

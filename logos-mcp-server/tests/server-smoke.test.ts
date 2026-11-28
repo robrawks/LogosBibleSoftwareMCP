@@ -46,6 +46,25 @@ describe("server smoke test", () => {
     expect(text).toContain("anchored to Acts 9:35");
   });
 
+  it("filters by chapter, and by Logos book rather than by book-name text", async () => {
+    expect((await callTool(client, "get_user_notes", { passage: "Acts 10" })).text).toContain("No notes matched passage 'Acts 10'");
+    expect((await callTool(client, "get_user_highlights", { passage: "Rom 1:10" })).text).toContain("Romans 1:8-15");
+    expect((await callTool(client, "get_user_highlights", { passage: "Romans 2" })).text).toContain("No highlights matched passage 'Romans 2'");
+  });
+
+  it("reports a passage filter it cannot read as an error", async () => {
+    const result = await callTool(client, "get_user_notes", { passage: "Sermon on the Mount" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('Cannot use "Sermon on the Mount" as a passage filter');
+  });
+
+  it("accepts a fractional or negative limit", async () => {
+    const fractional = await callTool(client, "get_user_notes", { limit: 1.5 });
+    expect(fractional.isError).toBe(false);
+    expect(fractional.text).toContain("Found 1 notes");
+    expect((await callTool(client, "get_user_highlights", { limit: -3 })).text).toContain("Found 1 highlights");
+  });
+
   it("reports optional stores as not present and required ones as missing", async () => {
     const { text } = await callTool(client, "diagnose");
     expect(text).toContain("- **autoComplete**: not present (optional");

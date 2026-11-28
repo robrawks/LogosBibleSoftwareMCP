@@ -94,3 +94,21 @@ describe("extractClippingText", () => {
     expect(extractClippingText(xml)).toBe("First line\nSecond line");
   });
 });
+
+describe("extractClippingText — quotes and entities", () => {
+  // One [^"']* class for both quote styles cut a double-quoted value at its
+  // first apostrophe, so a clipping collapsed to the words before it.
+  it("keeps apostrophes inside double-quoted Text attributes", () => {
+    const xml = `<Paragraph><Run Text="He's worked salvation"/><Run Text=" for God's people"/></Paragraph>`;
+    expect(extractClippingText(xml)).toBe("He's worked salvation for God's people");
+  });
+
+  it("keeps double quotes inside single-quoted Text attributes", () => {
+    expect(extractClippingText(`<Paragraph><Run Text='He said "come"'/></Paragraph>`)).toBe('He said "come"');
+  });
+
+  it("decodes entities instead of leaking them", () => {
+    const xml = '<Paragraph><Run Text="Law &amp; Gospel &quot;rightly&quot; divided"/></Paragraph>';
+    expect(extractClippingText(xml)).toBe('Law & Gospel "rightly" divided');
+  });
+});

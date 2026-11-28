@@ -67,6 +67,26 @@ export function formatKnowledgeChoices(matches: KnowledgeEntry[]): string {
     .join("\n");
 }
 
+/**
+ * Whether a Logos window title names the visit: its title and, when it has
+ * one, its subtitle ("PNTC Jn" and "John 5:14"). Used to firm up an open that
+ * added no history row: a title naming both is direct evidence of what Logos
+ * is showing. Deliberately strict, since a title that only names the guide or
+ * book could be showing another passage.
+ *
+ * @param titles - Window titles from `getLogosWindowTitles`.
+ * @param visit - The earlier visit the open is thought to have returned to.
+ * @returns True when some title contains every part, ignoring case.
+ */
+export function windowTitleShows(titles: string[], visit: HistoryVisit): boolean {
+  const parts = [visit.title, visit.subtitle ?? ""].map((p) => p.trim().toLowerCase()).filter((p) => p.length > 0);
+  if (parts.length === 0) return false;
+  return titles.some((t) => {
+    const title = t.toLowerCase();
+    return parts.every((p) => title.includes(p));
+  });
+}
+
 // "PNTC Jn at John 5:14" for a resource; "Exegetical Guide (John 5:14)" for a
 // guide, Factbook entry or search, whose subtitle is not always a place.
 function visitName(visit: HistoryVisit): string {
@@ -95,6 +115,10 @@ export function openConfirmationText(
   }
   if (confirmation.status === "already_open") {
     return `Logos is already showing ${visitName(confirmation.visit)}. ${DISPATCHED_NOTE}`;
+  }
+  if (confirmation.status === "seen_before") {
+    const when = confirmation.visit.lastVisited.replace("T", " ").slice(0, 16);
+    return `Sent ${what} to Logos. Logos recorded no new visit, which is what happens when that tab is still open: its history already has ${visitName(confirmation.visit)} (last visited ${when} UTC), so Logos is most likely showing it.${uiFollowUpHint(panelType, platform)} If it is not, Logos may be busy; try again once it responds. ${DISPATCHED_NOTE}`;
   }
   if (confirmation.status === "unconfirmed") {
     return `Sent ${what} to Logos, but Logos did not confirm opening it — Logos may be busy; try again once it responds.`;

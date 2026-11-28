@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildNavigationUrl,
+  isMainWindowName,
   parseSipsPixelWidth,
   shouldResample,
   buildSipsResampleArgs,
@@ -89,6 +90,14 @@ describe("buildNavigationUrl", () => {
         guideType: "Passage Guide",
       });
       expect(result.url).toBe("logos4:Guide;t=Passage%20Guide;ref=bible.Jn3.16");
+    });
+
+    it("opens a topic-style guide on a knowledge-base ID", () => {
+      const result = buildNavigationUrl("guide", {
+        reference: "bk.%Sabbath",
+        guideType: "Topic Guide",
+      });
+      expect(result.url).toBe("logos4:Guide;t=Topic%20Guide;ref=bk.%25Sabbath");
     });
 
     it("throws when reference is missing", () => {
@@ -194,5 +203,16 @@ describe("buildSipsResampleArgs", () => {
       "1400",
       "/tmp/foo.png",
     ]);
+  });
+});
+
+describe("isMainWindowName", () => {
+  it("recognises the Logos and Verbum main windows", () => {
+    expect(isMainWindowName("Logos Bible Study")).toBe(true);
+    expect(isMainWindowName("Verbum")).toBe(true);
+  });
+  it("rejects unnamed panel windows", () => {
+    expect(isMainWindowName("")).toBe(false);
+    expect(isMainWindowName(undefined)).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { gunzipSync } from "zlib";
-import { stripXml } from "./strip-markup.js";
+import { decodeEntities, stripXml } from "./strip-markup.js";
 
 const HEADER_LENGTH = 5;
 
@@ -39,7 +39,8 @@ export const decodeClippingBlob = decodeLogosBlob;
 
 /**
  * Extract readable text from Logos XAML-style rich text.
- * Preserves spacing by concatenating all Run Text attributes in order.
+ * Preserves spacing by concatenating all Run Text attributes in order, and
+ * decodes the XML entities inside them.
  */
 export function extractClippingText(xml: string | null): string | null {
   if (!xml) return null;
@@ -53,11 +54,13 @@ export function extractClippingText(xml: string | null): string | null {
 
   for (const para of paragraphs) {
     const pieces: string[] = [];
-    const regex = /Text=["']([^"']*)["']/g;
+    // Each value is matched against its own opening quote: one [^"']* class
+    // for both would cut "He's risen" off at the apostrophe.
+    const regex = /Text=(?:"([^"]*)"|'([^']*)')/g;
     let match: RegExpExecArray | null;
 
     while ((match = regex.exec(para)) !== null) {
-      pieces.push(match[1]);
+      pieces.push(decodeEntities(match[1] ?? match[2] ?? ""));
     }
 
     const line = pieces.join("").trim();
