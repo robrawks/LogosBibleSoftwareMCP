@@ -4,7 +4,7 @@
   "display_name": "Logos Bible Software",
   "version": "0.0.0",
   "description": "Use your Logos or Verbum library, notes and highlights in Claude, and open passages, guides and word studies in the app.",
-  "long_description": "Connects Claude to the Logos Bible Software or Verbum installation on this computer. Claude can read Bible text, search your library catalog, find which of your books cover a passage, read your notes, highlights, clippings, reading plans and sermons, and open passages, guides, word studies and Factbook entries in Logos itself.\n\nYour Logos files are only read, never changed, and they stay on your computer. The Bible text and search tools use the Biblia web service and need a free API key from bibliaapi.com; everything else works without one.\n\nRequires Logos or Verbum installed on macOS or Windows.",
+  "long_description": "Connects Claude to the Logos Bible Software or Verbum installation on this computer. Claude can read Bible text, search your library catalog, find which of your books cover a passage, read your notes, highlights, clippings, reading plans and sermons, and open passages, guides, word studies and Factbook entries in Logos itself. Ask it to lead you through a passage for a Socratic Bible study.\n\nYour Logos files are only read, never changed, and they stay on your computer. The Bible text and search tools use the Biblia web service and need a free API key from bibliaapi.com; everything else works without one.\n\nRequires Logos or Verbum installed on macOS or Windows.",
   "author": {
     "name": "Rob Pecoraro",
     "url": "https://github.com/robrawks"
@@ -32,6 +32,7 @@
     }
   },
   "tools_generated": true,
+  "prompts_generated": true,
   "user_config": {
     "biblia_api_key": {
       "type": "string",

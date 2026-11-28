@@ -60,6 +60,7 @@ import { withUiLock } from "./utils/ui-lock.js";
 import { openDb } from "./services/db.js";
 import { sqliteEngine } from "./services/sqlite.js";
 import { getSermons, getSermon } from "./services/documents-reader.js";
+import { SOCRATIC_PROMPT_NAME, SOCRATIC_TOOL_NAME, socraticStudyText } from "./prompts/socratic.js";
 import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
 
 function text(s: string) {
@@ -1210,6 +1211,31 @@ async function main() {
       });
       return text(`Found ${resources.length} resources covering ${passage}:\n\n${lines.join("\n\n")}\n\nOpen one at the passage with open_resource (resource_id, reference).`);
     }
+  );
+
+  // ── 33. start_socratic_bible_study ────────────────────────────────────────
+  const studyPassage = z.string().optional()
+    .describe("Passage or topic the user wants to study, if they named one (e.g., 'Psalm 23', 'grace')");
+  server.tool(
+    SOCRATIC_TOOL_NAME,
+    "Get the method for leading a Socratic Bible study: a guided study in which you help the user work through a passage or topic by asking questions (observation, interpretation, correlation, application) rather than lecturing. Call this first when the user asks to be led or guided through a passage, asks for a Socratic or question-led Bible study, or wants to study a passage together; then follow the returned method for the rest of the conversation. Returns instructions as text; no side effects.",
+    { passage: studyPassage },
+    async ({ passage }) => text(socraticStudyText(passage))
+  );
+
+  // The same method as a prompt, for clients that list prompts. It takes no
+  // arguments: with an optional one, the SDK rejects a request that leaves
+  // `arguments` out altogether ("Invalid arguments ... Required"), and the
+  // study opens by asking what to study anyway.
+  server.registerPrompt(
+    SOCRATIC_PROMPT_NAME,
+    {
+      title: "Socratic Bible Study",
+      description: "Be led through a passage or topic with questions: observation, interpretation, correlation, application.",
+    },
+    () => ({
+      messages: [{ role: "user" as const, content: { type: "text" as const, text: socraticStudyText() } }],
+    })
   );
 
   // ── Start server ─────────────────────────────────────────────────────────

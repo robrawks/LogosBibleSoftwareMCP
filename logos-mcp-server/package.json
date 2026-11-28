@@ -35,7 +35,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "diagnose": "node dist/cli.js",
-    "extension": "node scripts/build-extension.mjs"
+    "extension": "node scripts/build-extension.mjs",
+    "sync-study": "node scripts/study-guide.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
