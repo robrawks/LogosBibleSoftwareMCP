@@ -103,12 +103,15 @@ function parseSessions(json: string | null): PlanSession[] {
     for (const group of groups) {
       for (const item of Array.isArray(group) ? group : [group]) {
         if (typeof item !== "object" || item === null) continue;
-        const { resourceId, reference } = item as Record<string, unknown>;
-        if (typeof reference !== "string") continue;
+        const { resourceId, reference, textRange } = item as Record<string, unknown>;
+        // A plan over a book without page numbers records a text range
+        // ("res/<id>/<version>/<offset>?len=<n>") instead of a reference.
+        const raw = typeof reference === "string" ? reference : typeof textRange === "string" ? textRange : null;
+        if (raw === null) continue;
         readings.push({
           resourceId: typeof resourceId === "string" ? resourceId : null,
-          rawReference: reference,
-          reference: formatPlanReference(reference),
+          rawReference: raw,
+          reference: typeof reference === "string" ? formatPlanReference(reference) : "book section",
         });
       }
     }
@@ -116,13 +119,29 @@ function parseSessions(json: string | null): PlanSession[] {
   });
 }
 
-// ReadingPlanStatus.ReadSessions is the index of the last completed session,
-// inclusive — not a count (design doc F16). -1 means nothing read; null means
-// the value isn't a plain non-negative integer (progress unknown).
-function lastReadIndex(readSessions: string | null): number | null {
-  if (readSessions === null || readSessions.trim() === "") return -1;
-  const s = readSessions.trim();
-  return /^\d+$/.test(s) ? parseInt(s, 10) : null;
+// ReadingPlanStatus.ReadSessions comes in two forms. A plain integer is the
+// index of the last completed session, inclusive, not a count (design doc
+// F16, Logos 54). A list of indexes and ranges ("0-3", "0-1, 3"; Logos 48 and
+// Verbum 55) names the read sessions themselves. Returns a test for "is this
+// session read", or null when the value is neither form (progress unknown).
+function readSessionTest(readSessions: string | null): ((index: number) => boolean) | null {
+  const s = (readSessions ?? "").trim();
+  if (s === "") return () => false;
+  if (/^\d+$/.test(s)) {
+    const last = parseInt(s, 10);
+    return (index) => index <= last;
+  }
+  const read = new Set<number>();
+  for (const part of s.split(/[,\s]+/)) {
+    if (!part) continue;
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) return null;
+    const from = parseInt(m[1], 10);
+    const to = m[2] ? parseInt(m[2], 10) : from;
+    if (to < from || to - from > 100_000) return null;
+    for (let i = from; i <= to; i++) read.add(i);
+  }
+  return (index) => read.has(index);
 }
 
 function daysBehind(scheduled: string | null, today: string): number | null {
@@ -152,7 +171,7 @@ function buildPlan(
   const syncId = dotnetGuidBytesToHex(doc.ScheduleId);
   // No status row = the plan has read nothing.
   const rawStatus = syncId !== null ? readSessionsBySyncId.get(syncId) ?? null : null;
-  const lastRead = lastReadIndex(rawStatus);
+  const isRead = readSessionTest(rawStatus);
 
   const base = {
     documentId: doc.DocumentId,
@@ -164,7 +183,7 @@ function buildPlan(
     sessionsWithReadings: withReadings.length,
   };
 
-  if (lastRead === null) {
+  if (isRead === null) {
     return {
       ...base,
       sessionsRead: null,
@@ -175,10 +194,10 @@ function buildPlan(
     };
   }
 
-  const nextReading = withReadings.find((s) => s.index > lastRead) ?? null;
+  const nextReading = withReadings.find((s) => !isRead(s.index)) ?? null;
   return {
     ...base,
-    sessionsRead: withReadings.filter((s) => s.index <= lastRead).length,
+    sessionsRead: withReadings.filter((s) => isRead(s.index)).length,
     unparsedReadSessions: null,
     nextReading,
     daysBehind: nextReading ? daysBehind(nextReading.date, today) : null,

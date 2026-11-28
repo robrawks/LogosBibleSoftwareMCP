@@ -119,6 +119,9 @@ function formatReadingPlan(p: ReadingPlan): string {
   if (p.completed) {
     return `${header}\n  all ${p.sessionsWithReadings} sessions read`;
   }
+  if (p.sessionsWithReadings === 0) {
+    return `${header}\n  no sessions stored for this plan`;
+  }
   const parts = [`${p.sessionsRead} of ${p.sessionsWithReadings} sessions read`];
   if (p.nextReading) {
     const readings = p.nextReading.readings.map((r) => r.reference).join(", ");
@@ -188,7 +191,7 @@ async function main() {
   // ── 1. navigate_passage ──────────────────────────────────────────────────
   server.tool(
     "navigate_passage",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or (macOS) to position the app before capture_panel_screenshot. With the current link style, waits up to 8 seconds for Logos to confirm the passage opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or to position the app before capture_panel_screenshot. With the current link style, waits up to 8 seconds for Logos to confirm the passage opened and reports what it opened.",
     {
       reference: z.string().describe("Bible reference (e.g., 'Genesis 1:1', 'Romans 8:28-30')"),
       bible_resource_id: z.string().optional()
@@ -654,7 +657,7 @@ async function main() {
   // ── 15. open_resource ─────────────────────────────────────────────────────
   server.tool(
     "open_resource",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a specific resource (commentary, lexicon, etc.) in Logos, optionally at a Bible passage. Use to show the user a resource, or (macOS) to position Logos before capture_panel_screenshot. Waits up to 8 seconds for Logos to confirm the resource opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a specific resource (commentary, lexicon, etc.) in Logos, optionally at a Bible passage. Use to show the user a resource, or to position Logos before capture_panel_screenshot. Waits up to 8 seconds for Logos to confirm the resource opened and reports what it opened.",
     {
       resource_id: z.string().describe("Resource ID from the library catalog (e.g., 'LLS:CLVNCOMM')"),
       reference: z.string().optional().describe("Bible reference to navigate to within the resource (e.g., 'Romans 12:1')"),
@@ -849,12 +852,12 @@ async function main() {
   // ── 18. get_logos_state ───────────────────────────────────────────────────
   server.tool(
     "get_logos_state",
-    "Check what Logos Bible Software is currently showing: whether the app is running and, on macOS only, the titles of its open windows. Returns text. Use after navigate/open tools to confirm navigation happened, or before them to check Logos is ready. Cheap and fast — prefer this over capture_panel_screenshot when window titles are enough.",
+    "Check what Logos Bible Software is currently showing: whether the app is running and the titles of its open windows (macOS and Windows). Returns text. Use after navigate/open tools to confirm navigation happened, or before them to check Logos is ready. Cheap and fast — prefer this over capture_panel_screenshot when window titles are enough.",
     {},
     async () => {
       const running = await isLogosRunning();
       if (!running) return text("Logos is not running.");
-      // Window titles need the macOS helper; don't try to build it elsewhere.
+      // Window titles need the macOS or Windows helper; don't try elsewhere.
       const titles = windowTitlesAvailable() ? await getLogosWindowTitles() : [];
       return text(logosStateText(titles));
     }
@@ -966,7 +969,7 @@ async function main() {
   // ── 23. capture_panel_screenshot ──────────────────────────────────────────
   server.tool(
     "capture_panel_screenshot",
-    "macOS only. Navigate Logos to a passage/resource and capture a screenshot of the window. Returns the screenshot as an image for the LLM to read with vision. Useful for reading Bible text, commentaries, and other content that is only available in the Logos UI.",
+    "macOS and Windows. Navigate Logos to a passage/resource and capture a screenshot of the window. Returns the screenshot as an image for the LLM to read with vision. Useful for reading Bible text, commentaries, and other content that is only available in the Logos UI.",
     {
       panel_type: z.enum(["bible", "factbook", "wordstudy", "guide", "search", "searchall", "resource"])
         .describe("Type of Logos panel to capture"),

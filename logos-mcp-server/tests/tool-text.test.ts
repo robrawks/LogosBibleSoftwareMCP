@@ -8,34 +8,35 @@ import {
 } from "../src/utils/tool-text.js";
 
 describe("windowTitlesAvailable", () => {
-  it("is true only on macOS", () => {
+  it("is true on macOS and Windows", () => {
     expect(windowTitlesAvailable("darwin")).toBe(true);
-    expect(windowTitlesAvailable("win32")).toBe(false);
+    expect(windowTitlesAvailable("win32")).toBe(true);
     expect(windowTitlesAvailable("linux")).toBe(false);
   });
 });
 
 describe("uiFollowUpHint", () => {
-  it("suggests confirming with window titles or a screenshot on macOS", () => {
-    expect(uiFollowUpHint("bible", "darwin")).toBe(
-      " Call get_logos_state to confirm what Logos is showing, or capture_panel_screenshot (panel_type: 'bible') to see the results."
-    );
+  it("suggests confirming with window titles or a screenshot on macOS and Windows", () => {
+    const hint =
+      " Call get_logos_state to confirm what Logos is showing, or capture_panel_screenshot (panel_type: 'bible') to see the results.";
+    expect(uiFollowUpHint("bible", "darwin")).toBe(hint);
+    expect(uiFollowUpHint("bible", "win32")).toBe(hint);
   });
 
   it("suggests nothing where those tools cannot work", () => {
-    expect(uiFollowUpHint("bible", "win32")).toBe("");
     expect(uiFollowUpHint("guide", "linux")).toBe("");
   });
 });
 
 describe("logosStateText", () => {
-  it("lists window titles on macOS", () => {
+  it("lists window titles on macOS and Windows", () => {
     expect(logosStateText(["Logos", "John 5"], "darwin")).toBe("Logos is running. Window titles:\n- Logos\n- John 5");
+    expect(logosStateText(["Verbum"], "win32")).toBe("Logos is running. Window titles:\n- Verbum");
     expect(logosStateText([], "darwin")).toBe("Logos is running. Window titles:\n- (no named windows found)");
   });
 
-  it("says titles are unavailable on Windows instead of implying none are open", () => {
-    expect(logosStateText([], "win32")).toBe("Logos is running. Window titles are not available on Windows.");
+  it("says titles are unavailable elsewhere instead of implying none are open", () => {
+    expect(logosStateText([], "linux")).toBe("Logos is running. Window titles are not available on this platform.");
   });
 });
 
@@ -106,7 +107,7 @@ describe("openConfirmationText", () => {
   });
 
   it("falls back to the plain dispatch message without a history store", () => {
-    expect(openConfirmationText({ status: "unavailable" }, "resource `LLS:X`", "resource", "win32")).toBe(
+    expect(openConfirmationText({ status: "unavailable" }, "resource `LLS:X`", "resource", "linux")).toBe(
       "Dispatched to Logos: resource `LLS:X`. This only opens the Logos UI on the user's screen — no data is returned to you."
     );
   });

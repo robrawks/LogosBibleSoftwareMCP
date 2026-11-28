@@ -112,14 +112,16 @@ Tools that open things in the Logos desktop app
 | Tool | What it does |
 |------|-------------|
 | `navigate_passage` | Opens a passage in the Logos UI (in your most-used Bible, or one you name), and confirms it opened |
-| `open_word_study` | Opens Bible Word Study (current Logos opens it empty — type the word in; see [Limitations](#limitations)) |
+| `open_word_study` | Opens Bible Word Study on a Greek, Hebrew or English word, and confirms it opened |
 | `open_factbook` | Opens a Factbook entry for a person, place, event, or topic; confirms it opened; lists the choices when a name matches several entries |
 | `open_resource` | Opens a specific commentary, lexicon, or other resource in Logos at a passage, and confirms it opened |
 | `open_guide` | Opens a Passage Guide or Exegetical Guide for a passage, or a Topic Guide for a topic, and confirms it opened |
-| `get_logos_state` | Checks whether Logos is running and, on macOS, lists its open window titles |
-| `capture_panel_screenshot` | macOS only: navigates Logos and captures the visible panel as an image for AI vision |
+| `get_logos_state` | Checks whether Logos is running and lists its open window titles (macOS and Windows) |
+| `capture_panel_screenshot` | Navigates Logos and captures the window as an image for AI vision (macOS and Windows) |
+| `read_panel_text` | macOS only: reads the text of the open resource panel by selecting and copying it |
+| `read_resource_at` | macOS only: opens a resource at a passage and returns its text in one step |
 
-**How opens are confirmed.** `navigate_passage`, `open_resource`, `open_guide`, `open_factbook` and `search_all` watch Logos's own history (`history.db`) after sending the link. The reply says the item opened, that Logos was already showing it, or that Logos did not confirm it (usually because Logos is busy). On a Logos version without `history.db`, they report that the link was sent, as before.
+**How opens are confirmed.** `navigate_passage`, `open_resource`, `open_guide`, `open_factbook`, `open_word_study` and `search_all` watch Logos's own history (`history.db`) after sending the link. The reply says the item opened, that Logos was already showing it, or that Logos did not confirm it (usually because Logos is busy). On a Logos version without `history.db`, they report that the link was sent, as before.
 
 ### Search & Discovery
 Tools for searching Bible text and library resources
@@ -155,6 +157,8 @@ Tools for accessing your notes, highlights, favorites, reading plans and history
 | `get_resource_reading_progress` | Shows how far you've read in each book (percent, last read) |
 | `get_reading_history` | Lists what you've opened in Logos recently, newest first |
 | `get_passage_lists` | Lists your saved passage lists and their passages |
+| `get_sermons` | Lists your Sermon Builder sermons, with optional text search |
+| `get_sermon` | Returns one sermon as Markdown, outline preserved |
 
 ### Study Workflows
 Tools for structured study paths
@@ -352,9 +356,10 @@ Logos numbers Bible books its own way in stored references: Genesis–Malachi ar
 
 ## Limitations
 
-- **Word study links** - Logos 54 opens Bible Word Study but ignores the word in the link. Tried: `logos4:Guide;t=Bible%20Word%20Study;ref=…` with `g:agape`, `q=g:agape`, `lemma.lbs/grc/ἀγάπη` and `en:healing`. `open_word_study` therefore opens it empty and asks the user to type the word (`g:`/`h:` prefixes for Greek/Hebrew).
+- **Word study** - `open_word_study` studies the word exactly as given (`lemma=lbs/<el|he|en>/<word>`): Greek and Hebrew must be in their own script, and a transliteration such as `agape` is studied as an English word. Verified on Verbum 55 (Windows). Other forms (`ref=` with `g:agape`, `q=g:agape`, `lemma.lbs/grc/ἀγάπη`, `en:healing`) open the guide empty on Logos 54.
+- **Bible and Books search** - `search_all` with `kind: "bible"` or `"books"` reuses the resource scope last chosen in that Logos search tab, so results may be limited to it.
 - **Sermon Starter Guide** - opens via link, but without the requested theme: Logos ignores the subject in the link.
-- **Windows** - `get_logos_state` reports only whether Logos is running, and `capture_panel_screenshot` is unavailable (it relies on a macOS helper).
+- **Windows** - `read_panel_text` and `read_resource_at` are macOS only (they drive the mouse and clipboard through macOS APIs). Everything else works on Windows, including `get_logos_state` window titles and `capture_panel_screenshot`.
 
 ## License
 

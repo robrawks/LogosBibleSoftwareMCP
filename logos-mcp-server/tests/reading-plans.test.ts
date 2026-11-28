@@ -81,6 +81,15 @@ const SHORT_SESSIONS = JSON.stringify([
   { date: "2024-01-02", readings: [[{ resourceId: "LLS:ESV", reference: "bible.64.2" }]] },
 ]);
 
+// A book without page numbers: readings carry a text range, not a reference
+// (as on Verbum 55), and progress is stored as ranges of read sessions.
+const RANGE_SESSIONS = JSON.stringify([
+  { date: "2025-01-01", readings: [[{ resourceId: "LLS:VISUALGUIDE", textRange: "res/LLS:VISUALGUIDE/2026-07-16T18:25:31Z/63706?len=21896", trackIndex: 0 }]] },
+  { date: "2025-01-02", readings: [[{ resourceId: "LLS:VISUALGUIDE", textRange: "res/LLS:VISUALGUIDE/2026-07-16T18:25:31Z/85602?len=17727", trackIndex: 0 }]] },
+  { date: "2025-01-03", readings: [[{ resourceId: "LLS:VISUALGUIDE", textRange: "res/LLS:VISUALGUIDE/2026-07-16T18:25:31Z/103329?len=20011", trackIndex: 0 }]] },
+  { date: "2025-01-04", readings: [[{ resourceId: "LLS:VISUALGUIDE", textRange: "res/LLS:VISUALGUIDE/2026-07-16T18:25:31Z/123340?len=19000", trackIndex: 0 }]] },
+]);
+
 const PLAN_ROWS = `
   INSERT INTO ReadingPlanDocuments (DocumentId, Title, Settings, ScheduleId, Sessions, ModifiedDate, IsDeleted) VALUES
     ('doc-csb', 'Read CSB in one year', '{"resourceId":"LLS:CSB","range":{"title":"New Testament"},"startDate":"2025-01-01"}', X'6B3C3A5680EDCE4695F0540727842B7F', '${CSB_SESSIONS}', '2025-01-02T19:43:27-05:00', 0),
@@ -88,6 +97,7 @@ const PLAN_ROWS = `
     ('doc-new', 'Psalms plan', '{"resourceId":"LLS:ESV"}', X'00112233445566778899AABBCCDDEEFF', '${FUTURE_SESSIONS}', '2025-01-03T00:00:00Z', 0),
     ('doc-odd', 'Odd status', '{"resourceId":"LLS:ESV"}', X'FFEEDDCCBBAA99887766554433221100', '${FUTURE_SESSIONS}', '2025-01-04T00:00:00Z', 0),
     ('doc-done', 'Finished plan', '{"resourceId":"LLS:ESV"}', X'0102030405060708090A0B0C0D0E0F10', '${SHORT_SESSIONS}', '2025-01-05T00:00:00Z', 0),
+    ('doc-range', 'Visual guide plan', '{"resourceId":"LLS:VISUALGUIDE"}', X'B0EC22E6F266014692B5ECA215803504', '${RANGE_SESSIONS}', '2025-01-05T12:00:00Z', 0),
     ('doc-gone', 'Deleted plan', '{}', X'AA', '[]', '2025-01-06T00:00:00Z', 1);
   INSERT INTO ReadingPlanStatus (SyncId, ReadSessions, ModifiedDate, IsDeleted) VALUES
     ('563a3c6bed8046ce95f0540727842b7f', '2', '2026-02-01T15:01:45-05:00', 0),
@@ -97,7 +107,8 @@ const PLAN_ROWS = `
     ('d80ae946737141ee9438a1399d19602d', '2', '2025-01-03T00:30:00+05:00', 0),
     ('d80ae946737141ee9438a1399d19602d', '0', '2025-01-02T19:47:28-05:00', 0),
     ('ccddeeffaabb88997766554433221100', 'abc', '2025-01-04T00:00:00Z', 0),
-    ('0403020106050807090a0b0c0d0e0f10', '5', '2025-01-05T00:00:00Z', 0);
+    ('0403020106050807090a0b0c0d0e0f10', '5', '2025-01-05T00:00:00Z', 0),
+    ('e622ecb066f2460192b5eca215803504', '0-1, 3', '2025-01-05T00:00:00Z', 0);
 `;
 
 describe("getReadingPlans with ReadingPlan.db", () => {
@@ -126,7 +137,19 @@ describe("getReadingPlans with ReadingPlan.db", () => {
       "doc-done",
       "doc-new",
       "doc-odd",
+      "doc-range",
     ]);
+  });
+
+  it("reads ranges of read sessions and readings stored as text ranges", () => {
+    const guide = plan("Visual guide plan");
+    expect(guide).toMatchObject({ sessionsWithReadings: 4, sessionsRead: 3, completed: false });
+    // Session 2 is the first one not in "0-1, 3".
+    expect(guide?.nextReading).toMatchObject({
+      index: 2,
+      date: "2025-01-03",
+      readings: [{ resourceId: "LLS:VISUALGUIDE", reference: "book section" }],
+    });
   });
 
   it("treats ReadSessions as the last completed index and skips empty sessions", () => {

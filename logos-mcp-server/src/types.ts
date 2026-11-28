@@ -149,9 +149,9 @@ export interface ClippingResult {
 
 export interface PlanReading {
   resourceId: string | null;
-  /** Raw Logos reference, e.g. "bible+csb2.87.22" or "page.9-13". */
+  /** Raw Logos reference, e.g. "bible+csb2.87.22" or "page.9-13", or the text range of a book without page numbers. */
   rawReference: string;
-  /** Readable form, e.g. "Revelation 22" or "pp 9-13" (raw when unrecognized). */
+  /** Readable form, e.g. "Revelation 22" or "pp 9-13" (raw when unrecognized; "book section" for a text range). */
   reference: string;
 }
 
@@ -175,7 +175,7 @@ export interface ReadingPlan {
   sessionsWithReadings: number;
   /** Sessions with readings that are marked read; null when progress is unknown. */
   sessionsRead: number | null;
-  /** ReadSessions as stored when it isn't a plain non-negative integer. */
+  /** ReadSessions as stored when it is neither an index nor a list of indexes and ranges. */
   unparsedReadSessions: string | null;
   nextReading: PlanSession | null;
   /** Days between the next reading's date and today, when positive. */
