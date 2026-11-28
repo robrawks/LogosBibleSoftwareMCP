@@ -14,6 +14,7 @@ import {
   BIBLIA_API_KEY,
   OPTIONAL_DB_NAMES,
   RESTORE_FOCUS,
+  DEFAULT_BIBLE,
 } from "./config.js";
 import {
   DISPATCHED_NOTE,
@@ -54,6 +55,9 @@ import {
 import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources } from "./services/catalog-reader.js";
 import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
 import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, waitForHistoryVisit } from "./services/study-data.js";
+import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
+import { withUiLock } from "./utils/ui-lock.js";
+import { getSermons, getSermon } from "./services/documents-reader.js";
 import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
 
 function text(s: string) {
@@ -163,6 +167,21 @@ function factbookCaution(kbId: string, confirmation: HistoryConfirmation): strin
     : ` Caution: Logos's Factbook reports "${shownName}", which is not a name Logos lists for \`${kbId}\`, so the entry may not have opened. Check the panel.`;
 }
 
+// Open a link and wait for Logos to record the visit, as one serialised UI
+// operation: a second open running alongside could otherwise be mistaken for
+// this one in the history check.
+function openAndConfirm(
+  target: HistoryTarget,
+  build: () => string
+): Promise<{ success: true; confirmation: HistoryConfirmation } | { success: false; error: string }> {
+  return withUiLock(async () => {
+    const before = snapshotHistory(target);
+    const result = await launchLogosUrl(build);
+    if (!result.success) return { success: false as const, error: result.error ?? "unknown error" };
+    return { success: true as const, confirmation: await waitForHistoryVisit(target, before) };
+  });
+}
+
 async function main() {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
@@ -180,24 +199,23 @@ async function main() {
       // With no Bible named, the link opens the user's preferred Bible; the
       // history check then accepts whichever resource landed on the reference.
       const target: HistoryTarget = { kind: "resource", resourceId: bible_resource_id, reference };
-      const before = snapshotHistory(target);
-      const result = await launchLogosUrl(() => buildPassageUrl(reference, bible_resource_id));
-      if (!result.success) return err(`Failed to open passage: ${result.error}`);
+      const opened = await openAndConfirm(target, () => buildPassageUrl(reference, bible_resource_id));
+      if (!opened.success) return err(`Failed to open passage: ${opened.error}`);
       const what = bible_resource_id
         ? `Bible passage ${reference} in \`${bible_resource_id}\``
         : `Bible passage ${reference} in the preferred Bible`;
-      return text(openConfirmationText(await waitForHistoryVisit(target, before), what, "bible"));
+      return text(openConfirmationText(opened.confirmation, what, "bible"));
     }
   );
 
   // ── 2. get_bible_text ────────────────────────────────────────────────────
   server.tool(
     "get_bible_text",
-    "Retrieve the text of a Bible passage. Defaults to the Lexham English Bible (LEB). Provide a reference like 'Genesis 1:1-5' or 'Romans 8:28-30'. Returns the passage text with its version. Useful for reading Scripture directly when the Logos app isn't running or when plain text is enough.",
+    `Retrieve the text of a Bible passage. Default version: ${DEFAULT_BIBLE} (set LOGOS_DEFAULT_BIBLE to change). Provide a reference like 'Genesis 1:1-5', 'Romans 8:28-30' or 'Romanos 8:28-30' (English and Spanish book names accepted). Returns the passage text with its version. Useful for reading Scripture directly when the Logos app isn't running or when plain text is enough.`,
     {
       passage: z.string().describe("Bible reference (e.g., 'Genesis 1:1-5', 'John 3:16')"),
       bible: z.string().optional()
-        .describe("Bible version code, case-insensitive (default LEB; also KJV, ASV, DARBY, YLT, WEB and more). Served by the free Biblia web API (requires network + BIBLIA_API_KEY), NOT the user's Logos library. Call get_available_bibles for the full list."),
+        .describe(`Bible version code, case-insensitive (default ${DEFAULT_BIBLE}; also RVR60, RVA, LEB, KJV, ASV and more). Served by the free Biblia web API (requires network + BIBLIA_API_KEY), NOT the user's Logos library. Call get_available_bibles for the full list.`),
     },
     async ({ passage, bible }) => {
       try {
@@ -221,7 +239,7 @@ async function main() {
       passage: z.string().describe("Bible reference to center on"),
       context_verses: z.number().optional().describe("Verses before/after to include (default: 5)"),
       bible: z.string().optional()
-        .describe("Bible version code, case-insensitive (default LEB; also KJV, ASV, DARBY, YLT, WEB and more). Served by the free Biblia web API (requires network + BIBLIA_API_KEY), NOT the user's Logos library. Call get_available_bibles for the full list."),
+        .describe(`Bible version code, case-insensitive (default ${DEFAULT_BIBLE}; also RVR60, RVA, LEB, KJV, ASV and more). Served by the free Biblia web API (requires network + BIBLIA_API_KEY), NOT the user's Logos library. Call get_available_bibles for the full list.`),
     },
     async ({ passage, context_verses, bible }) => {
       try {
@@ -247,7 +265,7 @@ async function main() {
         .describe("'any' (default) matches verses containing ANY of the words; 'phrase' matches the words together as a contiguous phrase."),
       limit: z.number().optional().describe("Max results (default: 20)"),
       bible: z.string().optional()
-        .describe("Bible version code, case-insensitive (default LEB; also KJV, ASV, DARBY, YLT, WEB and more). Served by the free Biblia web API (requires network + BIBLIA_API_KEY), NOT the user's Logos library. Call get_available_bibles for the full list."),
+        .describe(`Bible version code, case-insensitive (default ${DEFAULT_BIBLE}; also RVR60, RVA, LEB, KJV, ASV and more). Served by the free Biblia web API (requires network + BIBLIA_API_KEY), NOT the user's Logos library. Call get_available_bibles for the full list.`),
     },
     async ({ query, match, limit, bible }) => {
       try {
@@ -506,10 +524,9 @@ async function main() {
       // Logos records the study under "lemma.lbs.<lang>.<word>".
       const lemma = `lemma.lbs.${lemmaLanguage(word)}.${word.trim()}`;
       const target: HistoryTarget = { kind: "guide", guideTitle: "Bible Word Study", lemma };
-      const before = snapshotHistory(target);
-      const result = await launchLogosUrl(() => buildWordStudyUrl(word));
-      if (!result.success) return err(`Failed to open word study: ${result.error}`);
-      return text(openConfirmationText(await waitForHistoryVisit(target, before), `Bible Word Study on "${word}"`, "wordstudy"));
+      const opened = await openAndConfirm(target, () => buildWordStudyUrl(word));
+      if (!opened.success) return err(`Failed to open word study: ${opened.error}`);
+      return text(openConfirmationText(opened.confirmation, `Bible Word Study on "${word}"`, "wordstudy"));
     }
   );
 
@@ -536,19 +553,18 @@ async function main() {
         return text(`"${input}" matches ${resolution.matches.length} Factbook entries, so nothing was opened. Call open_factbook again with kb_id set to the one you mean:\n\n${formatKnowledgeChoices(resolution.matches)}`);
       }
       const { entry } = resolution;
-      const target: HistoryTarget = { kind: "factbook", kbId: entry.id };
-      const before = snapshotHistory(target);
-      const result = await launchLogosUrl(() => buildFactbookUrl(entry.id));
-      if (!result.success) return err(`Failed to open Factbook: ${result.error}`);
       // An ID missing from the index almost certainly does not exist. Logos
       // still records a history row for it while showing the previous entry,
-      // so the history check cannot be trusted here.
+      // so the history check cannot be trusted here: send it and say so.
       if (resolution.indexed === false) {
+        const sent = await withUiLock(() => launchLogosUrl(() => buildFactbookUrl(entry.id)));
+        if (!sent.success) return err(`Failed to open Factbook: ${sent.error}`);
         return text(`Sent Factbook ID \`${entry.id}\` to Logos, but that ID is not in Logos's index, so it probably does not exist. Logos does not report a missing entry: its Factbook keeps showing the previous one. Look the name up with the topic parameter instead.`);
       }
+      const opened = await openAndConfirm({ kind: "factbook", kbId: entry.id }, () => buildFactbookUrl(entry.id));
+      if (!opened.success) return err(`Failed to open Factbook: ${opened.error}`);
       const what = `Factbook entry ${entry.label} (\`${entry.id}\`)`;
-      const confirmation = await waitForHistoryVisit(target, before);
-      return text(openConfirmationText(confirmation, what, "factbook") + factbookCaution(entry.id, confirmation));
+      return text(openConfirmationText(opened.confirmation, what, "factbook") + factbookCaution(entry.id, opened.confirmation));
     }
   );
 
@@ -597,17 +613,19 @@ async function main() {
   // ── 14. get_library_catalog ──────────────────────────────────────────────
   server.tool(
     "get_library_catalog",
-    "Search the user's Logos library catalog for owned resources by type, author, or keyword. Returns matching resources with title, author, resource ID, and type. Useful for finding resources to open with open_resource.",
+    "Search the user's Logos library catalog by type, author, keyword or language. By default returns only LICENSED resources (the catalog also lists titles merely available for purchase; pass licensed_only=false to include them — they are flagged 'not licensed'). Returns title, author, resource ID, type, languages and license status. Useful for finding resources to open with open_resource.",
     {
       type: z.string().optional().describe("Filter by resource type — accepts a human label (e.g., 'commentary') or a raw dotted type (e.g., 'text.monograph.commentary.bible')"),
       query: z.string().optional().describe("Search titles, descriptions, and subjects"),
       author: z.string().optional().describe("Filter by author name"),
+      language: z.string().optional().describe("ISO language code, e.g. 'es' (Spanish), 'en', 'grc' (Greek), 'he' (Hebrew)"),
+      licensed_only: z.boolean().optional().describe("Only resources the user actually owns (default: true). Set false to also see catalog entries not licensed."),
       limit: z.number().optional().describe("Max results to return (default: 25; up to 1000 with format 'json')"),
       format: formatParam,
     },
-    async ({ type, query, author, limit, format }) => {
+    async ({ type, query, author, language, licensed_only, limit, format }) => {
       try {
-        const resources = searchCatalog({ type, query, author, limit: resolveLimit(limit, 25, format) });
+        const resources = searchCatalog({ type, query, author, language, licensedOnly: licensed_only ?? true, limit: resolveLimit(limit, 25, format) });
         if (format === "json") return json(resources.map((r) => ({ ...r, typeLabel: typeLabel(r.type) })));
         if (resources.length === 0) {
           if (type) {
@@ -618,9 +636,14 @@ async function main() {
         const lines = resources.map((r) => {
           const authorStr = r.authors ? ` — ${r.authors}` : "";
           const label = typeLabel(r.type);
-          return `- **${r.title}**${authorStr}\n  ID: \`${r.resourceId}\` | Type: ${label}`;
+          const lang = r.languages ? ` | Lang: ${r.languages}` : "";
+          const lic = r.licensed ? "" : " | not licensed (not owned)";
+          const pub = [r.publishers, r.publicationDate].filter(Boolean).join(", ");
+          const pubStr = pub ? ` | ${pub}` : "";
+          return `- **${r.title}**${authorStr}\n  ID: \`${r.resourceId}\` | Type: ${label}${lang}${pubStr}${lic}`;
         });
-        return text(`Found ${resources.length} resources:\n\n${lines.join("\n\n")}`);
+        const scope = licensed_only === false ? "catalog entries (licensed and not)" : "licensed resources";
+        return text(`Found ${resources.length} ${scope}:\n\n${lines.join("\n\n")}`);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         return err(`Library catalog error: ${msg}`);
@@ -639,11 +662,10 @@ async function main() {
     async ({ resource_id, reference }) => {
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
       const target: HistoryTarget = { kind: "resource", resourceId: resource_id, reference };
-      const before = snapshotHistory(target);
-      const result = await launchLogosUrl(() => buildResourceUrl(resource_id, reference));
-      if (!result.success) return err(`Failed to open resource: ${result.error}`);
+      const opened = await openAndConfirm(target, () => buildResourceUrl(resource_id, reference));
+      if (!opened.success) return err(`Failed to open resource: ${opened.error}`);
       const what = `resource \`${resource_id}\`${reference ? ` at ${reference}` : ""}`;
-      return text(openConfirmationText(await waitForHistoryVisit(target, before), what, "resource"));
+      return text(openConfirmationText(opened.confirmation, what, "resource"));
     }
   );
 
@@ -677,10 +699,9 @@ async function main() {
       const subject =
         resolution.status === "bible" ? resolution.reference : `${resolution.entry.label} (\`${resolution.entry.id}\`)`;
       const historyTarget: HistoryTarget = { kind: "guide", guideTitle: guide_type, subject: target };
-      const before = snapshotHistory(historyTarget);
-      const result = await launchLogosUrl(() => buildGuideUrl(guide_type, target));
-      if (!result.success) return err(`Failed to open guide: ${result.error}`);
-      return text(openConfirmationText(await waitForHistoryVisit(historyTarget, before), `${guide_type} for ${subject}`, "guide"));
+      const opened = await openAndConfirm(historyTarget, () => buildGuideUrl(guide_type, target));
+      if (!opened.success) return err(`Failed to open guide: ${opened.error}`);
+      return text(openConfirmationText(opened.confirmation, `${guide_type} for ${subject}`, "guide"));
     }
   );
 
@@ -697,9 +718,8 @@ async function main() {
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
       const searchKind: SearchKind = kind ?? "all";
       const target: HistoryTarget = { kind: "search", query, searchKind: SEARCH_HISTORY_KIND[searchKind] };
-      const before = snapshotHistory(target);
-      const result = await launchLogosUrl(() => buildSearchUrl(query, searchKind));
-      if (!result.success) return err(`Failed to open search: ${result.error}`);
+      const opened = await openAndConfirm(target, () => buildSearchUrl(query, searchKind));
+      if (!opened.success) return err(`Failed to open search: ${opened.error}`);
       const scope =
         searchKind === "all" ? "across all resources" : searchKind === "bible" ? "in Bible text" : "in library books";
       // Bible and Books searches reuse the resource scope last chosen in that tab.
@@ -707,7 +727,122 @@ async function main() {
         searchKind === "all"
           ? ""
           : " Logos reuses the resource scope last chosen in that search tab, so results may be limited to it.";
-      return text(openConfirmationText(await waitForHistoryVisit(target, before), `search for "${query}" ${scope}`, "searchall") + scopeNote);
+      return text(openConfirmationText(opened.confirmation, `search for "${query}" ${scope}`, "searchall") + scopeNote);
+    }
+  );
+
+  // ── 25. read_panel_text ───────────────────────────────────────────────────
+  server.tool(
+    "read_panel_text",
+    "Read the TEXT of the resource panel currently open in Logos (commentary, lexicon, book, Bible). Works by drag-selecting the visible text, copying it and returning the clipboard, plus the citation Logos attaches (title, editor, publisher, year, pages). Returns real text, not an image — prefer this over capture_panel_screenshot when you need to quote or analyze content. Typical flow: open_resource (or navigate_passage) → read_panel_text. Use `pages` to scroll and read several screens in one call. macOS only; moves the mouse and takes focus for a few seconds; the Logos window must not be covered by other windows.",
+    {
+      pages: z.number().int().min(1).max(20).optional().describe("How many screens to read, pressing Page Down between them (default: 1)"),
+      wait_ms: z.number().int().min(0).max(15000).optional().describe("Milliseconds to wait before reading, e.g. after open_resource (default: 0)"),
+      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Which panel to read when several are open side by side: 'left', 'right', 'largest' (default) or a 1-based index from the left"),
+    },
+    async ({ pages, wait_ms, panel }) => {
+      if (!(await isLogosRunning())) return err("Logos is not running. Launch Logos first.");
+      try {
+        if (wait_ms) await new Promise((r) => setTimeout(r, wait_ms));
+        const result = await readPanelText(pages ?? 1, panel ?? "largest");
+        const cite = Object.entries(result.citation).map(([k, v]) => `${k}: ${v}`).join(" · ");
+        const short = result.pages < result.requestedPages ? ` (requested ${result.requestedPages}; the rest came back empty)` : "";
+        const header = `Read ${result.pages} screen(s)${short} from Logos window "${result.window}"${cite ? `\nCitation — ${cite}` : ""}\n\n`;
+        return text(header + result.text);
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e));
+      }
+    }
+  );
+
+  // ── 26. get_sermons ───────────────────────────────────────────────────────
+  server.tool(
+    "get_sermons",
+    "List the user's own sermons from the Logos Sermon Builder (title, series, preaching occasions with date/venue, tags, audience). Optional full-text search across titles and sermon bodies. Use to find what the user has already preached on a passage or theme, then get_sermon for the full text.",
+    {
+      query: z.string().optional().describe("Text to find in title, series, description or sermon body (e.g. 'Samuel', 'gracia')"),
+      series: z.string().optional().describe("Filter by series name (partial match)"),
+      limit: z.number().optional().describe("Max sermons to return (default: 30)"),
+    },
+    async ({ query, series, limit }) => {
+      try {
+        const sermons = getSermons({ query, series, limit: limit ?? 30 });
+        if (sermons.length === 0) return text(query || series ? "No sermons matched the filters." : "No sermons found in the Logos Sermon Builder database.");
+        const lines = sermons.map((s) => {
+          const occ = s.occasions.map((o) => [o.date, o.venue, o.service].filter(Boolean).join(" · ")).filter(Boolean);
+          const meta = [
+            s.series ? `Series: ${s.series}${s.seriesNumber ? ` #${s.seriesNumber}` : ""}` : null,
+            occ.length ? `Preached: ${occ.join(" | ")}` : null,
+            s.tags.length ? `Tags: ${s.tags.join(", ")}` : null,
+            s.audience.length ? `Audience: ${s.audience.join(", ")}` : null,
+            `Blocks: ${s.blockCount} · Modified: ${s.modifiedDate.slice(0, 10)}`,
+          ].filter(Boolean);
+          return `- **${s.title}** (id ${s.id})\n  ${meta.join("\n  ")}`;
+        });
+        return text(`Found ${sermons.length} sermons:\n\n${lines.join("\n\n")}`);
+      } catch (e) {
+        return err(`Sermon database error: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  );
+
+  // ── 27. get_sermon ────────────────────────────────────────────────────────
+  server.tool(
+    "get_sermon",
+    "Read one of the user's sermons from the Logos Sermon Builder as Markdown, preserving the outline (headings, bullets, quoted passages with references, illustrations). Select by id (from get_sermons) or by title.",
+    {
+      id: z.number().int().optional().describe("Sermon id from get_sermons"),
+      title: z.string().optional().describe("Sermon title (exact, or partial match as fallback)"),
+    },
+    async ({ id, title }) => {
+      if (id === undefined && !title) return err("Provide either id or title.");
+      try {
+        const sermon = getSermon({ id, title });
+        if (!sermon) return text(`No sermon found for ${id !== undefined ? `id ${id}` : `title "${title}"`}.`);
+        const occ = sermon.occasions.map((o) => [o.date, o.venue, o.service].filter(Boolean).join(" · ")).filter(Boolean);
+        const header = [
+          `# ${sermon.title}`,
+          sermon.series ? `Series: ${sermon.series}` : null,
+          occ.length ? `Preached: ${occ.join(" | ")}` : null,
+          sermon.description ? `Description: ${sermon.description}` : null,
+          `Modified: ${sermon.modifiedDate.slice(0, 10)} · ${sermon.blocks.length} blocks`,
+        ].filter(Boolean).join("\n");
+        return text(`${header}\n\n---\n\n${sermon.markdown}`);
+      } catch (e) {
+        return err(`Sermon database error: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  );
+
+  // ── 30. read_resource_at ──────────────────────────────────────────────────
+  server.tool(
+    "read_resource_at",
+    "ONE-STEP READ: open a Logos resource (commentary, lexicon, book) at a Bible passage and return its TEXT. Combines open_resource + read_panel_text: dispatches the logosres: link, waits for Logos to render, then drag-selects and copies the panel screen by screen (overlaps removed) and returns the text with the citation Logos attaches. Get resource_id from get_library_catalog. Spanish or English references accepted ('1 Corintios 1:4', 'Romans 8'). macOS only; takes over mouse/keyboard for a few seconds and the Logos window must be visible.",
+    {
+      resource_id: z.string().describe("Logos resource ID (e.g. 'LLS:CMNTRBBLCDVNTST6')"),
+      reference: z.string().optional().describe("Bible reference to open at, e.g. '1 Corintios 1:4-9'"),
+      pages: z.number().int().min(1).max(20).optional().describe("Screens to read (default: 3)"),
+      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Panel to read if several are open (default: 'largest'). Logos opens the resource in its active panel."),
+      wait_ms: z.number().int().min(500).max(15000).optional().describe("Wait after opening before reading (default: 2500)"),
+    },
+    async ({ resource_id, reference, pages, panel, wait_ms }) => {
+      if (!(await isLogosRunning())) return err("Logos is not running. Launch Logos first.");
+      try {
+        // One lock for the whole open → wait → read sequence so no other UI
+        // tool can change the panel in between.
+        const result = await withUiLock(async () => {
+          const opened = await launchLogosUrl(() => buildResourceUrl(resource_id, reference));
+          if (!opened.success) throw new Error(`Failed to open resource: ${opened.error ?? "unknown error"}`);
+          await new Promise((r) => setTimeout(r, wait_ms ?? 2500));
+          return readPanelTextUnlocked(pages ?? 3, (panel as PanelSelector | undefined) ?? "largest");
+        });
+        const cite = Object.entries(result.citation).map(([k, v]) => `${k}: ${v}`).join(" · ");
+        const short = result.pages < result.requestedPages ? ` (requested ${result.requestedPages}; the rest came back empty — end of the article or the panel lost focus)` : "";
+        const header = `${resource_id}${reference ? ` @ ${reference}` : ""} — ${result.pages} screen(s)${short}${cite ? `\nCitation — ${cite}` : ""}\n\n`;
+        return text(header + result.text);
+      } catch (e) {
+        return err(e instanceof Error ? e.message : String(e));
+      }
     }
   );
 
@@ -807,11 +942,15 @@ async function main() {
   // ── 22. get_resource_types ────────────────────────────────────────────────
   server.tool(
     "get_resource_types",
-    "Get a summary of resource types and counts in the user's Logos library. Returns each type's label and count. Useful for choosing a type filter for get_library_catalog.",
-    { format: formatParam },
-    async ({ format }) => {
+    "Get a summary of resource types and counts in the user's Logos library (licensed resources only by default). Returns each type's label and count. Useful for choosing a type filter for get_library_catalog.",
+    {
+      language: z.string().optional().describe("Restrict counts to one ISO language code, e.g. 'es'"),
+      licensed_only: z.boolean().optional().describe("Count only owned resources (default: true)"),
+      format: formatParam,
+    },
+    async ({ language, licensed_only, format }) => {
       try {
-        const summary = getResourceTypeSummary();
+        const summary = getResourceTypeSummary({ language, licensedOnly: licensed_only ?? true });
         if (format === "json") return json(summary);
         if (summary.length === 0) return text("No resources found in library catalog.");
         const total = summary.reduce((sum, s) => sum + s.count, 0);

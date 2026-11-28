@@ -59,6 +59,8 @@ export const CATALOG_SCHEMA = `
     Subjects text not null default '',
     Description text,
     PublicationDate text not null default '',
+    Languages text not null default '',
+    Publishers text not null default '',
     CommunityRating double,
     Traits text not null default '',
     Availability int not null default 2,

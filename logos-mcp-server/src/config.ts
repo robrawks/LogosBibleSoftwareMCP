@@ -141,6 +141,7 @@ export const DB_PATHS = {
   notes: join(LOGOS_DATA_DIR, "NotesToolManager", "notestool.db"),
   clippings: join(LOGOS_DATA_DIR, "Documents", "Clippings", "Clippings.db"),
   passageLists: join(LOGOS_DATA_DIR, "Documents", "PassageList", "PassageList.db"),
+  sermons: join(LOGOS_DATA_DIR, "Documents", "Sermon", "Sermon.db"),
   readingPlans: join(LOGOS_DATA_DIR, "Documents", "ReadingPlan", "ReadingPlan.db"),
   catalog: join(LOGOS_CATALOG_DIR, "LibraryCatalog", "catalog.db"),
   // Name -> knowledge-base ID lookup (~110 MB; queries touch only small tables).
@@ -154,13 +155,15 @@ export const DB_PATHS = {
 // their tools fall back or answer "not available". visualMarkup is absent on
 // Logos 54 (highlights moved to notestool.db); AutoComplete.db is built on
 // first run.
-export const OPTIONAL_DB_NAMES: ReadonlySet<string> = new Set(["visualMarkup", "autoComplete", "readingPlans", "readingLists", "readingProgress", "history", "passageLists"]);
+export const OPTIONAL_DB_NAMES: ReadonlySet<string> = new Set(["visualMarkup", "autoComplete", "readingPlans", "readingLists", "readingProgress", "history", "passageLists", "sermons"]);
 
 // ─── Biblia API ──────────────────────────────────────────────────────────────
 
 export const BIBLIA_API_KEY = process.env.BIBLIA_API_KEY ?? "";
 export const BIBLIA_API_BASE = "https://api.biblia.com/v1/bible";
-export const DEFAULT_BIBLE = "LEB";
+// Default Bible for the Biblia-backed text tools. Override with
+// LOGOS_DEFAULT_BIBLE (e.g. RVR60, KJV); see get_available_bibles.
+export const DEFAULT_BIBLE = (process.env.LOGOS_DEFAULT_BIBLE ?? "LEB").toUpperCase();
 
 // ─── Screenshot Capture ─────────────────────────────────────────────────────
 
@@ -194,4 +197,4 @@ export const RESTORE_FOCUS = !["false", "0", "no", "off"].includes(
 // ─── Server Info ─────────────────────────────────────────────────────────────
 
 export const SERVER_NAME = "logos-bible";
-export const SERVER_VERSION = "1.0.0";
+export const SERVER_VERSION = "1.1.0";
