@@ -26,6 +26,7 @@ const RECORDS = `
     ('LLS:PNTCCOLPHM', 'text.monograph.commentary.bible', 'The Letters to the Colossians and to Philemon', 'PNTC Col/Phm', 'Moo, Douglas J.', 'Pillar New Testament Commentary',
        'commentary-purpose:exegetical', 4.6, 9, 'bible.72.1.1-72.4.18\tbible.78.1.1-78.1.25', 2, 0),
     ('LLS:NOTOWNED', 'text.monograph.commentary.bible', 'Unowned John', 'UJ', '', '', '', NULL, 50, 'bible.64', 0, 0),
+    ('LLS:FORSALE', 'text.monograph.commentary.bible', 'John, for purchase', 'FS', '', '', '', NULL, 60, 'bible.64', 3, 0),
     ('LLS:DATASET', 'text.monograph.commentary.bible', 'Dataset John', 'DJ', '', '', '', NULL, 50, 'bible.64', 2, 1),
     ('LLS:FATHERS', 'text.monograph', 'Apostolic Fathers', 'AF', '', '', '', NULL, 50, 'af.1-2', 2, 0);
 `;
@@ -53,6 +54,24 @@ describe("findPassageResources", () => {
       "LLS:LEB",
       "LLS:FSB",
     ]);
+  });
+
+  it("leaves out titles the catalog only lists for purchase", () => {
+    // LLS:FORSALE (Availability 3) is the most-used commentary on John in the
+    // fixture, but it is not licensed and so cannot be opened.
+    expect(ids(catalog.findPassageResources({ passage: "John 5:1" }))).not.toContain("LLS:FORSALE");
+  });
+
+  it("matches a type label exactly in the library catalog", () => {
+    // "Book" is text.monograph; a substring match returned every monograph.
+    expect(ids(catalog.searchCatalog({ type: "Book" }))).toEqual(["LLS:FATHERS"]);
+    expect(ids(catalog.searchCatalog({ type: "bible" }))).toEqual(["LLS:LEB"]);
+    expect(ids(catalog.searchCatalog({ type: "Commentary" })).sort()).toEqual(["LLS:29.48.20", "LLS:PNTCCOLPHM", "LLS:REC64JN"]);
+  });
+
+  it("still matches part of a raw dotted type", () => {
+    expect(ids(catalog.searchCatalog({ type: "study.bible" }))).toEqual(["LLS:FSB"]);
+    expect(catalog.searchCatalog({ type: "text.monograph" })).toHaveLength(6);
   });
 
   it("filters by kind", () => {

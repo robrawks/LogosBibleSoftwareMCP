@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveLimit, toJsonText, MAX_JSON_LIMIT } from "../src/utils/output.js";
+import { resolveLimit, sanitizeLimit, toJsonText, MAX_JSON_LIMIT } from "../src/utils/output.js";
 
 describe("resolveLimit", () => {
   it("uses the tool default when no limit is given", () => {
@@ -26,5 +26,24 @@ describe("toJsonText", () => {
 
   it("keeps nulls", () => {
     expect(toJsonText({ title: null })).toBe('{\n  "title": null\n}');
+  });
+});
+
+describe("sanitizeLimit", () => {
+  it("uses the default when no usable number is given", () => {
+    expect(sanitizeLimit(undefined, 20)).toBe(20);
+    expect(sanitizeLimit(Number.NaN, 20)).toBe(20);
+    expect(sanitizeLimit(Number.POSITIVE_INFINITY, 20)).toBe(20);
+  });
+
+  it("rounds a fractional limit down, since SQLite rejects one", () => {
+    expect(sanitizeLimit(2.9, 20)).toBe(2);
+    expect(resolveLimit(2.9, 20, "text")).toBe(2);
+  });
+
+  it("never goes below one row, since SQLite reads a negative limit as none", () => {
+    expect(sanitizeLimit(0, 20)).toBe(1);
+    expect(sanitizeLimit(-5, 20)).toBe(1);
+    expect(resolveLimit(-5, 20, "json")).toBe(1);
   });
 });

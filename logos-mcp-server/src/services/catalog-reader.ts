@@ -123,6 +123,26 @@ export function resolveTypeFilter(input: string): string[] {
   return [input];
 }
 
+/**
+ * SQL condition for a user-supplied type filter on Records.Type.
+ *
+ * A human label ("Book", "greek lexicon") matches exactly the raw types that
+ * carry it, the same rows get_resource_types counts under that label — a
+ * substring match would make "Book" (`text.monograph`) return every monograph
+ * in the library. Anything else is treated as a raw dotted type, or part of
+ * one, and matched as a substring.
+ *
+ * @param input - Label or raw dotted type.
+ * @returns The condition and its bound parameters.
+ */
+export function typeFilterClause(input: string): { sql: string; params: string[] } {
+  const rawTypes = LABEL_TO_RAW_TYPES.get(input.trim().toLowerCase());
+  if (rawTypes && rawTypes.length > 0) {
+    return { sql: `(${rawTypes.map(() => "Type = ? COLLATE NOCASE").join(" OR ")})`, params: rawTypes };
+  }
+  return { sql: "Type LIKE ? ESCAPE '\\'", params: [`%${escapeLike(input.trim())}%`] };
+}
+
 // ─── Licensing ──────────────────────────────────────────────────────────────
 // The Logos catalog mixes owned resources with ones merely visible for
 // purchase/preview. Empirically (Logos v48 macOS, verified against titles the
@@ -176,11 +196,9 @@ export function searchCatalog(options: {
     }
 
     if (options.type) {
-      const patterns = resolveTypeFilter(options.type);
-      sql += ` AND (${patterns.map(() => "Type LIKE ? ESCAPE '\\'").join(" OR ")})`;
-      for (const p of patterns) {
-        params.push(`%${escapeLike(p)}%`);
-      }
+      const clause = typeFilterClause(options.type);
+      sql += ` AND ${clause.sql}`;
+      params.push(...clause.params);
     }
     if (options.query) {
       sql += " AND (Title LIKE ? ESCAPE '\\' OR Description LIKE ? ESCAPE '\\' OR Subjects LIKE ? ESCAPE '\\')";
@@ -319,10 +337,10 @@ export function getResourceIdsOfType(type: string): Set<string> {
   try {
     const db = openDb(DB_PATHS.catalog);
     try {
-      const patterns = resolveTypeFilter(type);
+      const clause = typeFilterClause(type);
       const rows = db
-        .prepare(`SELECT ResourceId FROM Records WHERE ${patterns.map(() => "Type LIKE ? ESCAPE '\\'").join(" OR ")}`)
-        .all(...patterns.map((p) => `%${escapeLike(p)}%`)) as Array<{ ResourceId: string }>;
+        .prepare(`SELECT ResourceId FROM Records WHERE ${clause.sql}`)
+        .all(...clause.params) as Array<{ ResourceId: string }>;
       for (const r of rows) ids.add(r.ResourceId);
     } finally {
       db.close();
@@ -406,7 +424,9 @@ interface CoverageRecord {
   ranges: LogosBibleRange[];
 }
 
-// Parsed coverage of every owned resource, kept until catalog.db changes.
+// Parsed coverage of every owned (licensed) resource, kept until catalog.db
+// changes. Titles the catalog merely lists for purchase are left out: they
+// cannot be opened, so offering them for a passage would be a dead end.
 let coverageCache: { path: string; version: string; records: CoverageRecord[] } | null = null;
 
 // The catalog's on-disk version. Logos writes catalog.db in WAL mode, so a
@@ -441,8 +461,8 @@ function loadCoverageRecords(): CoverageRecord[] {
       SELECT ResourceId, Title, AbbreviatedTitle, Type, Authors, Series, Traits,
              CommunityRating, UseCount, ReferenceSupersets
       FROM Records
-      WHERE Availability >= 1 AND IsDataset = 0 AND ReferenceSupersets <> ''
-    `).all() as Array<{
+      WHERE Availability = ? AND IsDataset = 0 AND ReferenceSupersets <> ''
+    `).all(LICENSED_AVAILABILITY) as Array<{
       ResourceId: string;
       Title: string;
       AbbreviatedTitle: string | null;

@@ -216,7 +216,7 @@ LogosBibleSoftwareMCP/
 │   ├── src/
 │   │   ├── index.ts                   # MCP server entry point (32 tools)
 │   │   ├── cli.ts                     # Diagnose CLI entry point
-│   │   ├── config.ts                  # Paths, link style, API config, constants
+│   │   ├── config.ts                  # Paths, API config, constants
 │   │   ├── types.ts                   # Shared TypeScript types
 │   │   ├── services/
 │   │   │   ├── reference-parser.ts    # Bible reference normalization
@@ -268,11 +268,13 @@ These tools read the documents you create in Logos (read-only): `get_sermons` / 
 
 ### Licensed vs. unlicensed resources
 
-The Logos catalog also lists titles that are only available for purchase or preview. `get_library_catalog` and `get_resource_types` return **licensed resources only** by default (catalog `Availability = 2`, which matches the resource files actually downloaded); pass `licensed_only: false` to include the rest, which are flagged *not licensed*. Both tools also accept `language` (ISO code such as `es`, `en`, `grc`, `he`).
+The Logos catalog also lists titles that are only available for purchase or preview. `get_library_catalog` and `get_resource_types` return **licensed resources only** by default (catalog `Availability = 2`, which matches the resource files actually downloaded); pass `licensed_only: false` to include the rest, which are flagged *not licensed*. Both tools also accept `language` (ISO code such as `es`, `en`, `grc`, `he`). `find_passage_resources` always lists licensed resources only, since a title you do not own cannot be opened.
+
+A `type` filter given as a label (`Book`, `Commentary`, `Greek Lexicon`) matches exactly the resources `get_resource_types` counts under that label; a raw dotted type, or part of one (`text.monograph.commentary`), matches every type containing it.
 
 ### Default Bible and Spanish references
 
-Bible-text tools default to the Lexham English Bible (LEB). Set `LOGOS_DEFAULT_BIBLE` in the `env` block to change it (e.g. `"LOGOS_DEFAULT_BIBLE": "RVR60"` for Reina-Valera 1960; run `get_available_bibles` for the codes). References are accepted with English or Spanish book names and common abbreviations (`Romans 8:28`, `Romanos 8:28`, `Ro 8:28`, `1 Co 1:4-9`, `Sal 23`), accents optional.
+Bible-text tools default to the Lexham English Bible (LEB). Set `LOGOS_DEFAULT_BIBLE` in the `env` block to change it (e.g. `"LOGOS_DEFAULT_BIBLE": "RVR60"` for Reina-Valera 1960; run `get_available_bibles` for the codes). References are accepted with English or Spanish book names and common abbreviations (`Romans 8:28`, `Romanos 8:28`, `Ro 8:28`, `1 Co 1:4-9`, `1 Sam 3:1`, `II Cor 5:17`, `Sal 23`), accents and periods optional.
 
 Each Logos install uses a randomly named instance directory (e.g. `a3wo155q.w14`); detection prefers the directory containing `LibraryCatalog/catalog.db`, so there is no fixed path to configure. If your Logos data lives at a non-standard path, the `LOGOS_DATA_DIR` and `LOGOS_CATALOG_DIR` environment variables remain available as manual overrides (set them in `.mcp.json`). The library catalog lives under `Data/` (not `Documents/`) — set `LOGOS_CATALOG_DIR` if your catalog path differs:
 
@@ -335,6 +337,8 @@ After opening something, each tool waits up to 8 seconds for the matching row to
 ### Logos book numbers
 
 Logos numbers Bible books its own way in stored references: Genesis–Malachi are 1–39, the deuterocanon 40–60, and Matthew–Revelation 61–87 (so `bible.66.8.28` is Romans 8:28). Notes and highlights are labeled with that numbering, including the deuterocanonical books (Tobit 40 through the Epistle to the Laodiceans 60), whose order was verified against Verbum 55.
+
+The `passage` filter of `get_user_notes` and `get_user_highlights` matches on those numbers as well, down to chapter and verse: `John` returns what is anchored in John's Gospel and never 1 John, `Romans 8` only what is anchored in that chapter, and `Romans 8:28-30` anything whose anchor overlaps those verses.
 
 ## Troubleshooting
 

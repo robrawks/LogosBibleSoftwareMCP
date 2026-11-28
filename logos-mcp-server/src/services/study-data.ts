@@ -361,8 +361,12 @@ export function getReadingHistory(options: {
     let sql = "SELECT Id, Title, Subtitle, LastVisited, Bookmark FROM History WHERE IsDeleted = 0";
     const params: unknown[] = [];
     if (options.since) {
+      // Text comparison against "2026-10-15T06:58:20Z". A trailing "Z" on a
+      // shorter `since` ("…T06:58Z") would sort after the ":" or "." that
+      // follows in the stored value and drop visits from that minute or
+      // second, so compare on the bare prefix.
       sql += " AND LastVisited >= ?";
-      params.push(options.since);
+      params.push(options.since.trim().replace(/Z$/i, ""));
     }
     if (options.resourceId) {
       // Exact ID match: "Resource|Id=LLS:LEB|…" but not "…Id=LLS:LEB2|…".

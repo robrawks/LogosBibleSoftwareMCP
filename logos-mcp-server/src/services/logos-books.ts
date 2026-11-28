@@ -184,3 +184,18 @@ export function rangeContains(range: LogosBibleRange, point: LogosRefPoint): boo
   const end = range.end ?? range.start;
   return compareKeys(rangeKey(range.start, "start"), at) <= 0 && compareKeys(at, rangeKey(end, "end")) <= 0;
 }
+
+/**
+ * Whether two Logos ranges share at least one verse. Open ends count as in
+ * `rangeContains`: "bible.66.8" covers all of Romans 8, "bible.66" all of
+ * Romans.
+ *
+ * @param a - One range.
+ * @param b - The other range.
+ * @returns True when the ranges overlap, inclusive.
+ */
+export function rangesOverlap(a: LogosBibleRange, b: LogosBibleRange): boolean {
+  const aEnd = rangeKey(a.end ?? a.start, "end");
+  const bEnd = rangeKey(b.end ?? b.start, "end");
+  return compareKeys(rangeKey(a.start, "start"), bEnd) <= 0 && compareKeys(rangeKey(b.start, "start"), aEnd) <= 0;
+}

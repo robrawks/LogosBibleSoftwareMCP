@@ -26,14 +26,18 @@ const LOGOS54_ROWS = `
     (4, 'h2', '2023-05-24T01:16:10Z', '2023-05-24T01:16:10Z', 1, NULL, 2, '[]', 2, NULL, '', 1),
     (5, 'n3', '2024-01-01T00:00:00Z', '2024-01-01T00:00:00Z', 0, '${content("Word made flesh")}', 1, '[]', NULL, '[]', '', 0),
     (6, 'n4', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z', 0, '${content("Unmapped book note")}', 1, '[]', NULL, '[]', '', 0),
-    (7, 'n5', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 0, '${content("Contend for the faith")}', 1, '[{"reference":{"raw":"bible.86.1.3"}}]', NULL, '[]', '', 0);
+    (7, 'n5', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 0, '${content("Contend for the faith")}', 1, '[{"reference":{"raw":"bible.86.1.3"}}]', NULL, '[]', '', 0),
+    (8, 'n6', '2020-06-01T00:00:00Z', '2020-06-01T00:00:00Z', 0, '${content("God&apos;s love &amp; ours")}', 1, '[]', NULL, '[]', '', 0),
+    (9, 'h3', '2020-07-01T00:00:00Z', '2020-07-01T00:00:00Z', 1, NULL, 2, '[]', 1, NULL, '', 0);
   INSERT INTO NoteAnchorFacetReferences (NoteId, AnchorIndex, DataTypeId, BibleBook, SortKey, Reference) VALUES
     (1, 0, 1, 65, x'00', 'bible.65.9.35'),
     (3, 0, 1, 66, x'00', 'bible.66.1.8-66.1.15'),
     (4, 0, 1, 66, x'00', 'bible.66.1.1-66.1.7'),
     (5, 1, 1, 64, x'00', 'bible.64.1.45'),
     (5, 0, 1, 64, x'00', 'bible.64.1.1'),
-    (6, 0, 1, 99, x'00', 'bible.99.1.1');
+    (6, 0, 1, 99, x'00', 'bible.99.1.1'),
+    (8, 0, 1, 83, x'00', 'bible.83.4.7-83.4.12'),
+    (9, 0, 1, 83, x'00', 'bible.83.4.19');
 `;
 
 // Older installs keep the verse inside AnchorsJson and have no facet table.
@@ -96,8 +100,50 @@ describe("notes and highlights on a Logos 54 schema (facet table)", () => {
     expect(notes.map((n) => n.externalId)).toEqual(["n1"]);
   });
 
+  it("keeps John and 1 John apart in the passage filter", () => {
+    // A substring match on the book name put every 1 John note under "John".
+    expect(reader.getUserNotes({ passage: "John" }).map((n) => n.externalId)).toEqual(["n3"]);
+    expect(reader.getUserNotes({ passage: "John 1" }).map((n) => n.externalId)).toEqual(["n3"]);
+    expect(reader.getUserNotes({ passage: "1 John" }).map((n) => n.externalId)).toEqual(["n6"]);
+  });
+
+  it("filters by chapter and by verses, not just by book", () => {
+    expect(reader.getUserNotes({ passage: "Acts 10" })).toEqual([]);
+    expect(reader.getUserNotes({ passage: "Acts 9:1-30" })).toEqual([]);
+    expect(reader.getUserNotes({ passage: "Acts 9:32-43" }).map((n) => n.externalId)).toEqual(["n1"]);
+    // An anchored range matches any passage it overlaps.
+    expect(reader.getUserNotes({ passage: "1 John 4:8" }).map((n) => n.externalId)).toEqual(["n6"]);
+    expect(reader.getUserNotes({ passage: "1 John 4:13-5:2" })).toEqual([]);
+  });
+
+  it("rejects a passage filter it cannot read instead of ignoring it", () => {
+    expect(() => reader.getUserNotes({ passage: "Sermon on the Mount" })).toThrow(/passage filter/);
+    expect(() => reader.getUserHighlights({ passage: "nonsense 3" })).toThrow(/passage filter/);
+  });
+
+  it("searches the note's text, not its markup", () => {
+    // Stored as "God&apos;s love &amp; ours" inside <Run Text="…"/>.
+    expect(reader.getUserNotes({ query: "god's love & ours" }).map((n) => n.externalId)).toEqual(["n6"]);
+    expect(reader.getUserNotes({ query: "Paragraph" })).toEqual([]);
+    expect(reader.getUserNotes({ query: "Run Text" })).toEqual([]);
+  });
+
+  it("applies the limit after the text query", () => {
+    // n6 is among the oldest notes; a SQL LIMIT 1 would have cut it first.
+    expect(reader.getUserNotes({ query: "love", limit: 1 }).map((n) => n.externalId)).toEqual(["n6"]);
+  });
+
+  it("filters highlights by book, chapter and verses", () => {
+    const refs = (passage: string) => reader.getUserHighlights({ passage }).map((h) => h.reference);
+    expect(refs("Romans")).toEqual(["Romans 1:8-15"]);
+    expect(refs("Romans 1:10")).toEqual(["Romans 1:8-15"]);
+    expect(refs("Romans 2")).toEqual([]);
+    expect(refs("1 John")).toEqual(["1 John 4:19"]);
+    expect(refs("John")).toEqual([]);
+  });
+
   it("gives highlights their verse, style and date, skipping deleted ones", () => {
-    const highlights = reader.getUserHighlights();
+    const highlights = reader.getUserHighlights({ resourceId: "LLS:NIVAC66RO" });
     expect(highlights).toHaveLength(1);
     expect(highlights[0]).toMatchObject({
       resourceId: "LLS:NIVAC66RO",

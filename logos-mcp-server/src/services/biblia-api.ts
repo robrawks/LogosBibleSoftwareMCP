@@ -141,8 +141,10 @@ export async function resolveChapterEnd(
 
   for (let v = desiredEnd; v > floor; v--) {
     if (await verseExists(book, chapter, v)) {
-      // v exists and v+1 did not, so v is the chapter's last verse.
-      chapterEndCache.set(key, v);
+      // v exists and v+1 was checked and did not, so v is the chapter's last
+      // verse. When the very first verse tried exists, the chapter may run on
+      // past it (the 404 had another cause), so nothing is learned.
+      if (v < desiredEnd) chapterEndCache.set(key, v);
       return v;
     }
   }

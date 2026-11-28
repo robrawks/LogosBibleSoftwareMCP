@@ -24,7 +24,7 @@ import {
   windowTitlesAvailable,
   openConfirmationText,
 } from "./utils/tool-text.js";
-import { resolveLimit, toJsonText } from "./utils/output.js";
+import { resolveLimit, sanitizeLimit, toJsonText } from "./utils/output.js";
 
 // Service imports
 import { getBibleText, searchBible, scanReferences, comparePassages, getAvailableBibles, getPassageWithContext } from "./services/biblia-api.js";
@@ -191,7 +191,7 @@ async function main() {
   // ── 1. navigate_passage ──────────────────────────────────────────────────
   server.tool(
     "navigate_passage",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or to position the app before capture_panel_screenshot. With the current link style, waits up to 8 seconds for Logos to confirm the passage opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or to position the app before capture_panel_screenshot. Waits up to 8 seconds for Logos to confirm the passage opened and reports what it opened.",
     {
       reference: z.string().describe("Bible reference (e.g., 'Genesis 1:1', 'Romans 8:28-30')"),
       bible_resource_id: z.string().optional()
@@ -246,7 +246,7 @@ async function main() {
     },
     async ({ passage, context_verses, bible }) => {
       try {
-        const result = await getPassageWithContext(passage, context_verses ?? 5, bible);
+        const result = await getPassageWithContext(passage, Math.max(0, Math.floor(context_verses ?? 5)), bible);
         return text(`**${result.passage}** (${result.bible}) — context around ${passage}\n\n${result.text}`);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -272,7 +272,7 @@ async function main() {
     },
     async ({ query, match, limit, bible }) => {
       try {
-        const result = await searchBible(query, { limit, bible, match });
+        const result = await searchBible(query, { limit: sanitizeLimit(limit, 20), bible, match });
         if (result.resultCount === 0) {
           const hint = (match ?? "any") === "phrase"
             ? " Try match='any' to match the words separately."
@@ -354,8 +354,8 @@ async function main() {
     "Read the user's study notes from Logos Bible Software. Can filter by notebook title, full-text query, or Bible passage anchor. Returns note content, dates, anchors, and tags.",
     {
       notebook_title: z.string().optional().describe("Filter by notebook title (partial match)"),
-      query: z.string().optional().describe("full-text match on note content"),
-      passage: z.string().optional().describe("filter to notes anchored to this Bible passage, e.g. 'Romans 8'"),
+      query: z.string().optional().describe("Only notes whose text contains this (case-insensitive)"),
+      passage: z.string().optional().describe("Only notes anchored within this book, chapter or verse range, e.g. 'John', 'Romans 8' or 'Romans 8:28-30'"),
       limit: z.number().optional().describe("Max notes to return (default: 20; up to 1000 with format 'json')"),
       format: formatParam,
     },
@@ -395,7 +395,7 @@ async function main() {
       passage: z
         .string()
         .optional()
-        .describe("Filter to highlights anchored in this book, e.g. 'Job' or 'Ephesians 1'"),
+        .describe("Only highlights anchored within this book, chapter or verse range, e.g. 'Job', 'Ephesians 1' or 'Ephesians 1:3-14'"),
       limit: z.number().optional().describe("Max highlights to return (default: 50; up to 1000 with format 'json')"),
       format: formatParam,
     },
@@ -536,7 +536,7 @@ async function main() {
   // ── 12. open_factbook ────────────────────────────────────────────────────
   server.tool(
     "open_factbook",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open the Logos Factbook for a person, place, event, or topic (e.g., 'Moses', 'Jerusalem', 'Passover'). The name is looked up in Logos's own index; when it matches several entries (e.g. Moses the person and Moses the topic) nothing opens and the reply lists them — call again with kb_id. With the current link style, waits up to 8 seconds for Logos to confirm the entry opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open the Logos Factbook for a person, place, event, or topic (e.g., 'Moses', 'Jerusalem', 'Passover'). The name is looked up in Logos's own index; when it matches several entries (e.g. Moses the person and Moses the topic) nothing opens and the reply lists them — call again with kb_id. Waits up to 8 seconds for Logos to confirm the entry opened and reports what it opened.",
     {
       topic: z.string().optional().describe("Name to look up (e.g., 'Moses', 'Jerusalem', 'Passover')"),
       kb_id: z.string().optional()
@@ -594,7 +594,7 @@ async function main() {
         sections.push("No workflow templates found.");
       }
       if (include_instances !== false) {
-        const instances = getWorkflowInstances(instance_limit ?? 10);
+        const instances = getWorkflowInstances(sanitizeLimit(instance_limit, 10));
         if (instances.length > 0) {
           // The instance key is a raw Logos anchor ("bible.70.1.4-70.1.14").
           // Decode it to a canonical reference. Titles usually carry the
@@ -618,7 +618,7 @@ async function main() {
     "get_library_catalog",
     "Search the user's Logos library catalog by type, author, keyword or language. By default returns only LICENSED resources (the catalog also lists titles merely available for purchase; pass licensed_only=false to include them — they are flagged 'not licensed'). Returns title, author, resource ID, type, languages and license status. Useful for finding resources to open with open_resource.",
     {
-      type: z.string().optional().describe("Filter by resource type — accepts a human label (e.g., 'commentary') or a raw dotted type (e.g., 'text.monograph.commentary.bible')"),
+      type: z.string().optional().describe("Filter by resource type — a human label from get_resource_types (e.g., 'commentary'), matching exactly the resources counted under it, or a raw dotted type or part of one (e.g., 'text.monograph.commentary.bible')"),
       query: z.string().optional().describe("Search titles, descriptions, and subjects"),
       author: z.string().optional().describe("Filter by author name"),
       language: z.string().optional().describe("ISO language code, e.g. 'es' (Spanish), 'en', 'grc' (Greek), 'he' (Hebrew)"),
@@ -675,7 +675,7 @@ async function main() {
   // ── 16. open_guide ────────────────────────────────────────────────────────
   server.tool(
     "open_guide",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a guide in Logos: a Passage Guide or Exegetical Guide for a Bible passage, or a Topic Guide for a topic. A topic name is looked up in Logos's own index; when it matches several entries nothing opens and the reply lists their IDs — call again with one as reference. With the current link style, waits up to 8 seconds for Logos to confirm the guide opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a guide in Logos: a Passage Guide or Exegetical Guide for a Bible passage, or a Topic Guide for a topic. A topic name is looked up in Logos's own index; when it matches several entries nothing opens and the reply lists their IDs — call again with one as reference. Waits up to 8 seconds for Logos to confirm the guide opened and reports what it opened.",
     {
       guide_type: z.string()
         .describe("Guide title as shown in Logos: 'Passage Guide', 'Exegetical Guide' or 'Topic Guide' (verified); 'Sermon Starter Guide' opens without its theme (Logos ignores the subject in the link)"),
@@ -769,7 +769,7 @@ async function main() {
     },
     async ({ query, series, limit }) => {
       try {
-        const sermons = getSermons({ query, series, limit: limit ?? 30 });
+        const sermons = getSermons({ query, series, limit: sanitizeLimit(limit, 30) });
         if (sermons.length === 0) return text(query || series ? "No sermons matched the filters." : "No sermons found in the Logos Sermon Builder database.");
         const lines = sermons.map((s) => {
           const occ = s.occasions.map((o) => [o.date, o.venue, o.service].filter(Boolean).join(" · ")).filter(Boolean);
@@ -974,7 +974,7 @@ async function main() {
       panel_type: z.enum(["bible", "factbook", "wordstudy", "guide", "search", "searchall", "resource"])
         .describe("Type of Logos panel to capture"),
       reference: z.string().optional()
-        .describe("Bible reference, topic, word, or search query depending on panel_type"),
+        .describe("Bible reference, topic, word, or search query depending on panel_type (for a guide: a Bible reference, or a topic name for Topic Guide)"),
       guide_type: z.string().optional()
         .describe("Guide template name (required when panel_type is 'guide', e.g., 'Exegetical Guide')"),
       resource_id: z.string().optional()

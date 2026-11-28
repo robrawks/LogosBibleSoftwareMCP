@@ -134,6 +134,16 @@ const ALIAS_TO_BOOK: Record<string, string> = {
   "1Pet": "1 Peter",
   "2Pet": "2 Peter",
   "Rev": "Revelation",
+  "1Chron": "1 Chronicles",
+  "2Chron": "2 Chronicles",
+  "Ecc": "Ecclesiastes",
+  "Eccles": "Ecclesiastes",
+  "Song of Songs": "Song of Solomon",
+  "Canticles": "Song of Solomon",
+  "Mat": "Matthew",
+  "Mar": "Mark",
+  "Philem": "Philemon",
+  "Revelations": "Revelation",
 };
 
 
@@ -209,15 +219,20 @@ const SPANISH_TO_BOOK: Record<string, string> = {
   "Apocalipsis": "Revelation", "Ap": "Revelation", "Apoc": "Revelation",
 };
 
-/** Lower-case, strip accents and trailing period, collapse spaces. */
+/**
+ * Lookup key for a book name: lower-case, no accents or periods, single
+ * spaces, and no space after a leading book number, so "1 Sam.", "1Sam" and
+ * "1 sam" are all the key "1sam".
+ */
 function normalizeName(s: string): string {
   return s
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\.$/, "")
+    .replace(/\./g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/^(\d) /, "$1");
 }
 
 // Build a case-insensitive lookup combining all name forms -> canonical name
@@ -256,11 +271,15 @@ const SINGLE_CHAPTER_BOOKS = new Set([
 
 // ─── Helper: resolve book name ──────────────────────────────────────────────
 
+const ROMAN_PREFIX: Record<string, string> = { i: "1", ii: "2", iii: "3" };
+
 export function resolveBookName(input: string): string | null {
-  const trimmed = input.trim();
-  // Try exact match first (case-insensitive)
-  const direct = NAME_LOOKUP.get(normalizeName(trimmed));
+  const key = normalizeName(input);
+  const direct = NAME_LOOKUP.get(key);
   if (direct) return direct;
+  // "I John", "II Cor", "III John": a Roman-numeral book number.
+  const roman = key.match(/^(i{1,3}) (.+)$/);
+  if (roman) return NAME_LOOKUP.get(`${ROMAN_PREFIX[roman[1]]}${roman[2]}`) ?? null;
   return null;
 }
 
@@ -271,9 +290,10 @@ export function parseReference(input: string): ParsedReference {
 
   // Regex to capture book name (optionally with leading number) and the rest
   // Book name: optional leading digit+space, then letters (and possibly spaces for multi-word books)
-  // After book name: chapter, optional :verse, optional range
+  // After book name: chapter, optional :verse, optional range. The space
+  // before the chapter is optional ("John3:16", "Ps23").
   const match = trimmed.match(
-    /^(\d?\s*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]*?)\.?\s+(\d+)(?::(\d+))?(?:\s*[-–]\s*(\d+)(?::(\d+))?)?$/
+    /^(\d?\s*[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]*?)\.?\s*(\d+)(?::(\d+))?(?:\s*[-–—]\s*(\d+)(?::(\d+))?)?$/
   );
 
   if (!match) {

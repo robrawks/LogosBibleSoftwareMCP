@@ -82,6 +82,16 @@ describe("getReadingHistory with history.db", () => {
     expect(studyData.getReadingHistory({ since: "2026-10-14" })?.map((v) => v.id)).toEqual(["h1", "h2"]);
   });
 
+  it("keeps visits later in the minute or second a UTC time names", () => {
+    // h1 was visited at 06:58:20Z. Compared as text, "…T06:58Z" sorts after
+    // "…T06:58:20Z", which used to drop the visit.
+    const ids = (since: string) => studyData.getReadingHistory({ since })?.map((v) => v.id);
+    expect(ids("2026-10-15T06:58Z")).toEqual(["h1"]);
+    expect(ids("2026-10-15T06:58:20Z")).toEqual(["h1"]);
+    expect(ids("2026-10-15T06:58:21Z")).toEqual([]);
+    expect(ids("2026-10-15T06:59Z")).toEqual([]);
+  });
+
   it("filters by exact resource ID", () => {
     expect(studyData.getReadingHistory({ resourceId: "LLS:LEB" })?.map((v) => v.id)).toEqual(["h1"]);
   });

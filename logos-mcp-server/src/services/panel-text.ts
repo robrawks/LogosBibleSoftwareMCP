@@ -19,7 +19,7 @@ import { promisify } from "util";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
 import { HELPER_CACHE_DIR } from "../config.js";
-import { getLogosWindows } from "./screenshot-capture.js";
+import { getLogosWindows, isMainWindowName } from "./screenshot-capture.js";
 import { withUiLock } from "../utils/ui-lock.js";
 import type { LogosWindow } from "../types.js";
 
@@ -173,7 +173,7 @@ export function splitCitation(raw: string): { body: string; citation: Record<str
 
 export type PanelSelector = "left" | "right" | "largest" | number;
 
-interface Rect { x: number; y: number; width: number; height: number; name: string }
+interface Rect { x: number; y: number; width: number; height: number; name: string; app: string }
 
 /**
  * Locate the reading panel to select. CGWindowList exposes Logos' internal
@@ -184,10 +184,13 @@ interface Rect { x: number; y: number; width: number; height: number; name: stri
 async function pickPanel(selector: PanelSelector): Promise<Rect | null> {
   const windows = await getLogosWindows();
   const main = windows
-    .filter((w) => w.layer === 0 && w.name && w.name.includes("Logos"))
+    .filter((w) => w.layer === 0 && isMainWindowName(w.name))
     .reduce<LogosWindow | null>((b, w) => (!b || w.width * w.height > b.width * b.height ? w : b), null);
   if (!main) return null;
   const mainBottom = main.y + main.height;
+  // Verbum is the same app under another name; keystrokes and activation
+  // must address whichever one owns the window.
+  const app = main.owner.includes("Verbum") ? "Verbum" : "Logos";
 
   const candidates = windows
     .filter((w) => w.layer === 0 && !w.name && w.width >= 300 && w.height >= 200)
@@ -211,9 +214,9 @@ async function pickPanel(selector: PanelSelector): Promise<Rect | null> {
 
   if (chosen === main) {
     if (process.env.LOGOS_DEBUG) console.error("[read_panel_text] no panel windows found; falling back to the main window minus the sidebar");
-    return { x: main.x + MAIN_WINDOW_SIDEBAR_WIDTH, y: main.y, width: main.width - MAIN_WINDOW_SIDEBAR_WIDTH, height: main.height, name: main.name };
+    return { x: main.x + MAIN_WINDOW_SIDEBAR_WIDTH, y: main.y, width: main.width - MAIN_WINDOW_SIDEBAR_WIDTH, height: main.height, name: main.name, app };
   }
-  return { x: chosen.x, y: chosen.y, width: chosen.width, height: mainBottom - chosen.y, name: main.name };
+  return { x: chosen.x, y: chosen.y, width: chosen.width, height: mainBottom - chosen.y, name: main.name, app };
 }
 
 /**
@@ -222,16 +225,16 @@ async function pickPanel(selector: PanelSelector): Promise<Rect | null> {
  * this runs before every page, not just once — the user may switch windows
  * while a multi-screen read is in progress.
  */
-async function ensureLogosFrontmost(): Promise<void> {
+async function ensureLogosFrontmost(app: string): Promise<void> {
   for (let i = 0; i < 3; i++) {
     const front = await osascript(
       'tell application "System Events" to get name of first application process whose frontmost is true'
     ).catch(() => "");
-    if (front === "Logos") return;
-    await osascript('tell application "Logos" to activate').catch(() => {});
+    if (front === app) return;
+    await osascript(`tell application "${app}" to activate`).catch(() => {});
     await sleep(600);
   }
-  throw new Error("Could not bring Logos to the front (another app keeps focus). Click on the Logos window and retry.");
+  throw new Error(`Could not bring ${app} to the front (another app keeps focus). Click on the ${app} window and retry.`);
 }
 
 /**
@@ -254,7 +257,7 @@ export async function readPanelTextUnlocked(pages = 1, panel: PanelSelector = "l
   if (!win) throw new Error("No Logos window found. Is Logos running and visible?");
 
   const previousClipboard = await readClipboard().catch(() => "");
-  await ensureLogosFrontmost();
+  await ensureLogosFrontmost(win.app);
   await sleep(300);
 
   const x1 = win.x + TEXT_OFFSETS.left;
@@ -274,7 +277,7 @@ export async function readPanelTextUnlocked(pages = 1, panel: PanelSelector = "l
   for (let p = 0; p < pages; p++) {
     if (p > 0) {
       // The previous drag left keyboard focus on this panel; scroll one screen.
-      await ensureLogosFrontmost();
+      await ensureLogosFrontmost(win.app);
       await osascript('tell application "System Events" to key code 121'); // Page Down
       await sleep(1500);
     }
@@ -287,7 +290,7 @@ export async function readPanelTextUnlocked(pages = 1, panel: PanelSelector = "l
     let pageCitation: Record<string, string> = {};
     for (let attempt = 0; attempt < 3 && body.length < MIN_BODY_CHARS; attempt++) {
       await clearClipboard();
-      await ensureLogosFrontmost();
+      await ensureLogosFrontmost(win.app);
       await execFileAsync(DRAG_HELPER_BIN, [String(x1), String(y1), String(x2), String(y2)]);
       await sleep(500);
       await osascript('tell application "System Events" to keystroke "c" using command down');

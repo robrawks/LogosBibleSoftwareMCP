@@ -20,6 +20,18 @@ describe("sermon block rendering", () => {
     expect(blockText('<Run FontItalic="True" Text="&quot;Tú qué vas a saber.&quot;" />')).toBe('"Tú qué vas a saber."');
     expect(blockText('<Run Text="Texto base: " /><Reference IsLink="True" Reference="bible.9.16.1"><Run Text="1 Samuel 16:1-13" /></Reference>')).toBe("Texto base: 1 Samuel 16:1-13");
   });
+  it("keeps apostrophes and does not decode entities twice", () => {
+    expect(blockText(`<Run Text="God's grace isn't earned" />`)).toBe("God's grace isn't earned");
+    // The user typed "&lt;"; one decoding pass gives that back, a second would give "<".
+    expect(blockText('<Run Text="write &amp;lt; for less-than" />')).toBe("write &lt; for less-than");
+  });
+  it("labels unreferenced passages and illustrations in English", () => {
+    const md = blocksToMarkdown([
+      { kind: "passage", indent: 0, text: "For God so loved", reference: null, source: null },
+      { kind: "illustration", indent: 0, text: "A lighthouse", reference: null, source: null },
+    ]);
+    expect(md).toBe("> **Passage** For God so loved\n\n*Illustration:* A lighthouse");
+  });
   it("renders the outline as Markdown", () => {
     const md = blocksToMarkdown([
       { kind: "heading2", indent: 0, text: "I. INTRODUCCIÓN", reference: null, source: null },

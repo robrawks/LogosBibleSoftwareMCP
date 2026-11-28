@@ -349,3 +349,50 @@ describe("Spanish book names", () => {
     expect(toLogosUrlRef("Judas 4")).toBe("Jud1.4");
   });
 });
+
+describe("parseReference — common abbreviation forms", () => {
+  it("accepts a numbered-book abbreviation with or without the space", () => {
+    expect(parseReference("1 Sam 3:1")).toEqual({ book: "1 Samuel", chapter: 3, verse: 1 });
+    expect(parseReference("1Sam 3:1")).toEqual({ book: "1 Samuel", chapter: 3, verse: 1 });
+    expect(parseReference("2 Pet 3:9").book).toBe("2 Peter");
+    expect(parseReference("1 Thess 4:13").book).toBe("1 Thessalonians");
+    expect(parseReference("2 Chr 7:14").book).toBe("2 Chronicles");
+    expect(parseReference("1 Kgs 8").book).toBe("1 Kings");
+    expect(parseReference("1John 4:8").book).toBe("1 John");
+  });
+
+  it("accepts periods after abbreviations", () => {
+    expect(parseReference("1 Cor. 13:4").book).toBe("1 Corinthians");
+    expect(parseReference("Gen. 1:1").book).toBe("Genesis");
+  });
+
+  it("accepts Roman-numeral book numbers", () => {
+    expect(parseReference("I John 1:9").book).toBe("1 John");
+    expect(parseReference("II Cor 5:17").book).toBe("2 Corinthians");
+    expect(parseReference("III John 4")).toEqual({ book: "3 John", chapter: 1, verse: 4 });
+  });
+
+  it("does not read a book that starts with I as a Roman numeral", () => {
+    expect(parseReference("Isaiah 53:5").book).toBe("Isaiah");
+    expect(parseReference("Is 6:8").book).toBe("Isaiah");
+  });
+
+  it("accepts other everyday names", () => {
+    expect(parseReference("Song of Songs 2:1").book).toBe("Song of Solomon");
+    expect(parseReference("Ecc 3:1").book).toBe("Ecclesiastes");
+    expect(parseReference("Mat 5:3").book).toBe("Matthew");
+    expect(parseReference("Philem 6").book).toBe("Philemon");
+  });
+
+  it("accepts a chapter written straight after the book", () => {
+    expect(parseReference("John3:16")).toEqual({ book: "John", chapter: 3, verse: 16 });
+    expect(parseReference("Ps23")).toEqual({ book: "Psalms", chapter: 23 });
+  });
+
+  it("still tells John from 1 John and Jude from Judges", () => {
+    expect(parseReference("John 4:8").book).toBe("John");
+    expect(parseReference("1 John 4:8").book).toBe("1 John");
+    expect(parseReference("Jud 3").book).toBe("Jude");
+    expect(parseReference("Judg 3").book).toBe("Judges");
+  });
+});

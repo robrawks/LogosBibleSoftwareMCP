@@ -4,6 +4,7 @@ import {
   logosBookNumber,
   parseLogosBibleRef,
   logosRawToHuman,
+  rangesOverlap,
 } from "../src/services/logos-books.js";
 import { resolveBookName } from "../src/services/reference-parser.js";
 
@@ -159,5 +160,26 @@ describe("Logos book names and reference-parser names", () => {
       expect(resolveBookName(name as string), name as string).toBe(name);
       expect(logosBookNumber(name as string), name as string).toBe(n);
     }
+  });
+});
+
+describe("rangesOverlap", () => {
+  const range = (raw: string) => parseLogosBibleRef(raw)!;
+
+  it("matches ranges that share a verse, in either order", () => {
+    expect(rangesOverlap(range("bible.66.8.28-66.8.30"), range("bible.66.8.30-66.8.39"))).toBe(true);
+    expect(rangesOverlap(range("bible.66.8.30-66.8.39"), range("bible.66.8.28-66.8.30"))).toBe(true);
+    expect(rangesOverlap(range("bible.66.8.28"), range("bible.66.8.29"))).toBe(false);
+  });
+
+  it("treats a chapter or a book as covering everything inside it", () => {
+    expect(rangesOverlap(range("bible.66.8"), range("bible.66.8.28"))).toBe(true);
+    expect(rangesOverlap(range("bible.66"), range("bible.66.16.27"))).toBe(true);
+    expect(rangesOverlap(range("bible.66.8"), range("bible.66.9.1"))).toBe(false);
+  });
+
+  it("keeps different books apart", () => {
+    expect(rangesOverlap(range("bible.64"), range("bible.83.4.8"))).toBe(false);
+    expect(rangesOverlap(range("bible.61-87"), range("bible.83.4.8"))).toBe(true);
   });
 });

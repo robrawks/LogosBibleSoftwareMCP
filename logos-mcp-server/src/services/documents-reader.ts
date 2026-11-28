@@ -7,26 +7,15 @@
  * files read-only.
  */
 
-import Database from "better-sqlite3";
-import { existsSync } from "fs";
 import { DB_PATHS } from "../config.js";
 import { extractClippingText } from "../utils/clippings.js";
-import { stripXml } from "../utils/strip-markup.js";
+import { openDb, escapeLike } from "./db.js";
 import { logosRawToHuman } from "./logos-books.js";
 import type {
   SermonSummary,
   SermonBlock,
   SermonDocument,
 } from "../types.js";
-
-function openDb(path: string): Database.Database {
-  if (!existsSync(path)) throw new Error(`Database not found: ${path}`);
-  return new Database(path, { readonly: true, fileMustExist: true });
-}
-
-function escapeLike(s: string): string {
-  return s.replace(/[\\%_]/g, "\\$&");
-}
 
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -121,16 +110,9 @@ export function getSermons(options: { query?: string; series?: string; limit?: n
 
 /** Decode XAML-ish rich text from a sermon block into plain text. */
 export function blockText(content: string | null): string {
-  if (!content) return "";
-  const text = extractClippingText(content) ?? stripXml(content) ?? "";
-  return text
-    .replace(/&#xA;|&#10;/g, "\n")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
-    .trim();
+  // extractClippingText already decodes entities; decoding again here would
+  // turn text the user typed as "&lt;" into "<".
+  return extractClippingText(content) ?? "";
 }
 
 interface BlockRow {
@@ -176,11 +158,11 @@ export function blocksToMarkdown(blocks: SermonBlock[]): string {
       case "blockquote": lines.push(`> ${text.replace(/\n/g, "\n> ")}`); break;
       case "passage": {
         const label = [b.reference, b.source].filter(Boolean).join(", ");
-        lines.push(`> **${label || "Pasaje"}** ${text}`);
+        lines.push(`> **${label || "Passage"}** ${text}`);
         break;
       }
       case "clipping": lines.push(`> ${text}${b.source ? `\n> — ${b.source}` : ""}`); break;
-      case "illustration": lines.push(`*Ilustración:* ${text}`); break;
+      case "illustration": lines.push(`*Illustration:* ${text}`); break;
       case "prompt": lines.push(`_${text}_`); break;
       default: lines.push(`${indent}${text}`);
     }
