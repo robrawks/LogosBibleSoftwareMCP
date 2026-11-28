@@ -85,9 +85,49 @@ export function lookupKnowledgeIds(name: string): KnowledgeEntry[] {
 }
 
 /**
+ * Every display name Logos lists for a knowledge-base ID, in all languages.
+ * Used to check that the entry Logos reports opening is the one requested.
+ *
+ * @param id - Knowledge-base ID, e.g. "bk.#Moses".
+ * @returns The labels; empty when the ID is not in the index.
+ * @throws When AutoComplete.db is missing.
+ */
+export function lookupKnowledgeLabels(id: string): string[] {
+  const db = openDb(DB_PATHS.autoComplete);
+  try {
+    const rows = db
+      .prepare("SELECT l.LabelText AS Label FROM Labels l JOIN Terms t ON t.TermId = l.TermId WHERE t.Reference = ?")
+      .all(id.trim()) as { Label: string }[];
+    return [...new Set(rows.map((r) => r.Label))];
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * The entry for a knowledge-base ID, with its primary label.
+ *
+ * @param id - Knowledge-base ID, e.g. "bk.#Moses".
+ * @returns The entry, or null when the index does not list the ID.
+ * @throws When AutoComplete.db is missing.
+ */
+export function lookupKnowledgeEntryById(id: string): KnowledgeEntry | null {
+  const db = openDb(DB_PATHS.autoComplete);
+  try {
+    const row = db.prepare(labelQuery("t.Reference = ?") + " LIMIT 1").get(id.trim()) as LabelRow | undefined;
+    return row ? { id: row.Id, label: row.Label, kind: row.Kind, description: row.Description } : null;
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * Turn a name or ID into one knowledge-base entry. An input starting "bk." is
- * used as-is (no lookup). Never throws: a missing lookup table comes back as
- * "unavailable".
+ * checked against Logos's index: a listed ID resolves with its real label; an
+ * unlisted one still resolves (the index may be missing or incomplete) but is
+ * marked `indexed: false`, because Logos silently keeps showing the previous
+ * entry for an ID that does not exist. Never throws: a missing lookup table
+ * comes back as "unavailable" for names and leaves IDs unchecked.
  *
  * @param input - Display name or knowledge-base ID.
  * @param options - `kinds` keeps only entries of those IconKinds.
@@ -98,7 +138,14 @@ export function resolveKnowledgeId(
 ): KnowledgeResolution {
   const trimmed = input.trim();
   if (isKnowledgeId(trimmed)) {
-    return { status: "resolved", entry: { id: trimmed, label: trimmed, kind: null, description: null } };
+    const asGiven: KnowledgeEntry = { id: trimmed, label: trimmed, kind: null, description: null };
+    try {
+      const entry = lookupKnowledgeEntryById(trimmed);
+      return entry ? { status: "resolved", entry, indexed: true } : { status: "resolved", entry: asGiven, indexed: false };
+    } catch {
+      // No index to check against; use the ID as given.
+      return { status: "resolved", entry: asGiven };
+    }
   }
 
   let matches: KnowledgeEntry[];

@@ -292,23 +292,24 @@ The Windows navigation, screenshot, and window-title support works out of the bo
 - **Interactive session required**: running the server from a service, scheduled task, or SSH session that has no access to the interactive desktop cannot see or manipulate windows.
 - **Minimized window**: a minimized Logos window cannot be captured; the tool returns an explicit error asking for the window to be restored (un-minimized) first.
 
-## Logos Link Style
+## Link formats
 
-Logos 54 ignores the `logos4:///…?…` query-string links older versions accepted, so by default the server sends the link formats verified on Logos 54. Set `LOGOS_LINK_STYLE` in the `env` block of `.mcp.json` to choose:
+The UI tools open things in Logos by handing it the same semicolon-style links Logos itself produces with *Copy location*. These forms were verified on Logos 54 (Windows), Verbum 55 (Windows) and Logos 53 (macOS):
 
-| Value | Links sent | Use when |
-|---|---|---|
-| `current` (default) | `logosres:<resource>;ref=…` for passages and resources; `logos4:Guide;t=<title>;ref=…`, `logos4:Factbook;ref=<id>` and `logos4:Search;kind=AllSearch;q=…;syntax=v2` | Current Logos (verified on Logos 54, Windows) |
-| `legacy` | The `logos4:///Bible/…`, `logos4:///Guide?t=…&ref=…`, `logos4:///Factbook?ref=…`, `logos4:///WordStudy?word=…` and `logos4:///Search?kind=AllSearch&syntax=v2&q=…` URLs used before | Older Logos versions where the current formats open nothing (reported to work on macOS Logos 48) |
+| Tool | Link sent |
+|---|---|
+| `navigate_passage` | `logosref:Bible.<ref>` (the preferred Bible), or `logosres:<resource>;ref=bible.<ref>` when a Bible is named |
+| `open_resource` | `logosres:<resource>;ref=bible.<ref>` |
+| `open_guide` | `logos4:Guide;t=<title>;ref=<ref or ID>` |
+| `open_word_study` | `logos4:Guide;t=Bible%20Word%20Study;lemma=lbs%2F<lang>%2F<word>` |
+| `open_factbook` | `logos4:Factbook;ref=<ID>` |
+| `search_all` | `logos4:Search;kind=AllSearch;q=<query>;syntax=v2`, or `kind=Bible` / `kind=Books` |
 
-```json
-"env": {
-  "BIBLIA_API_KEY": "your_key",
-  "LOGOS_LINK_STYLE": "legacy"
-}
-```
+Three details matter if you build links yourself. Spaces must be encoded as `%20`: Logos does not read `+` as a space, so `t=Passage+Guide` fails to load. The slashes in a word-study lemma must be escaped, or the study opens empty. And the older `logos4:///Bible/...` slash-path links bring the app forward without navigating anywhere, which is why the server no longer sends them.
 
-Factbook entries and Topic Guides are opened by knowledge-base ID (e.g. `bk.#Moses`). With `current`, the server looks names up in Logos's own index, `Data/<instance-id>/AutoComplete/AutoComplete.db`, which Logos builds the first time it runs. With `legacy`, Factbook links take the topic name as before, so `open_factbook` refuses a `kb_id`.
+Factbook entries and Topic Guides open by knowledge-base ID (for example `bk.#Moses`). The server looks names up in Logos's own index, `Data/<instance-id>/AutoComplete/AutoComplete.db`, which Logos builds the first time it runs. Logos does not report an ID that does not exist: its Factbook simply keeps showing the previous entry. The server therefore checks an ID against the index and warns when it is not listed, or when the entry Logos reports is not a name of the requested ID.
+
+After opening something, each tool waits up to 8 seconds for the matching row to appear in Logos's history and reports what Logos actually opened. Bible and Books searches reuse whatever resource scope you last chose in that search tab.
 
 ### Logos book numbers
 
@@ -326,7 +327,7 @@ Logos numbers Bible books its own way in stored references: Genesis–Malachi ar
 
 **Tools don't appear in `/mcp`** - Restart Claude Code. The MCP server is loaded at startup from `.mcp.json`.
 
-**Logos doesn't open passages** - Make sure Logos Bible Software is running before using the navigation tools. On an older Logos version, try `LOGOS_LINK_STYLE=legacy` (see [Logos Link Style](#logos-link-style)). If a tool replies that "Logos did not confirm opening it", Logos is probably busy (still starting or indexing): a link can then start a second `Logos.exe` that opens nothing — wait until Logos responds, end the extra process, and try again.
+**Logos doesn't open passages** - Make sure Logos Bible Software is running before using the navigation tools. The link forms the server sends are listed under [Link formats](#link-formats). If a tool replies that "Logos did not confirm opening it", Logos is probably busy (still starting or indexing): a link can then start a second `Logos.exe` that opens nothing — wait until Logos responds, end the extra process, and try again.
 
 **"Logos's lookup table was not found"** - `open_factbook` and Topic Guides find entries in `AutoComplete.db`, which Logos builds when it first runs. Open Logos once and let it finish starting, or pass a knowledge-base ID such as `bk.#Moses` directly.
 

@@ -40,15 +40,15 @@ describe("buildNavigationUrl", () => {
   });
 
   describe("factbook panel", () => {
-    it("builds URL for a topic", () => {
-      const result = buildNavigationUrl("factbook", { reference: "Moses" });
-      expect(result.url).toBe("logos4:Factbook;id=ref%3Abk.%23Moses;lens=all");
-      expect(result.description).toBe("Factbook: Moses");
+    it("builds URL for a knowledge-base ID", () => {
+      const result = buildNavigationUrl("factbook", { reference: "bk.#Moses" });
+      expect(result.url).toBe("logos4:Factbook;ref=bk.%23Moses");
+      expect(result.description).toBe("Factbook: bk.#Moses");
     });
 
-    it("encodes special characters", () => {
-      const result = buildNavigationUrl("factbook", { reference: "Sea of Galilee" });
-      expect(result.url).toBe("logos4:Factbook;id=ref%3Abk.%23SeaOfGalilee;lens=all");
+    it("requires a knowledge-base ID, since a plain name opens nothing", () => {
+      // captureLogosPanel resolves a name through the Logos index first.
+      expect(() => buildNavigationUrl("factbook", { reference: "Sea of Galilee" })).toThrow("knowledge-base ID");
     });
 
     it("throws when reference is missing", () => {
@@ -79,7 +79,7 @@ describe("buildNavigationUrl", () => {
         reference: "Romans 12:1",
         guideType: "Exegetical Guide",
       });
-      expect(result.url).toBe("logos4:Guide;t=Exegetical%20Guide;ref=Bible.Ro12.1");
+      expect(result.url).toBe("logos4:Guide;t=Exegetical%20Guide;ref=bible.Ro12.1");
       expect(result.description).toBe("Exegetical Guide: Romans 12:1");
     });
 
@@ -88,7 +88,7 @@ describe("buildNavigationUrl", () => {
         reference: "John 3:16",
         guideType: "Passage Guide",
       });
-      expect(result.url).toBe("logos4:Guide;t=Passage%20Guide;ref=Bible.Jn3.16");
+      expect(result.url).toBe("logos4:Guide;t=Passage%20Guide;ref=bible.Jn3.16");
     });
 
     it("throws when reference is missing", () => {
@@ -117,7 +117,7 @@ describe("buildNavigationUrl", () => {
   describe("searchall panel", () => {
     it("builds URL for a search all query", () => {
       const result = buildNavigationUrl("searchall", { reference: "baptism" });
-      expect(result.url).toBe("logos4:Search;kind=Everything;q=baptism");
+      expect(result.url).toBe("logos4:Search;kind=AllSearch;q=baptism;syntax=v2");
       expect(result.description).toBe("Search All: baptism");
     });
 

@@ -221,9 +221,10 @@ export interface HistoryVisit {
 
 /** What a Logos link was sent to open, for finding its row in history.db. */
 export type HistoryTarget =
-  | { kind: "resource"; resourceId: string; reference?: string }
+  /** `resourceId` is omitted when a passage link opens the user's preferred Bible. */
+  | { kind: "resource"; resourceId?: string; reference?: string }
   /** `guideTitle` as passed to open_guide, e.g. "Exegetical Guide". */
-  | { kind: "guide"; guideTitle: string; subject?: GuideTarget }
+  | { kind: "guide"; guideTitle: string; subject?: GuideTarget; /** Bible Word Study only: the lemma Logos records, e.g. "lemma.lbs.el.πίστις". */ lemma?: string }
   | { kind: "factbook"; kbId: string }
   /** `searchKind` as in the link, e.g. "AllSearch". */
   | { kind: "search"; query: string; searchKind: string };
@@ -303,7 +304,8 @@ export interface KnowledgeEntry {
 }
 
 export type KnowledgeResolution =
-  | { status: "resolved"; entry: KnowledgeEntry }
+  /** `indexed` is false when an ID was given that Logos's index does not list. */
+  | { status: "resolved"; entry: KnowledgeEntry; indexed?: boolean }
   | { status: "ambiguous"; matches: KnowledgeEntry[] }
   | { status: "not_found" }
   | { status: "unavailable"; message: string };

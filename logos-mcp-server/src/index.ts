@@ -12,8 +12,6 @@ import {
   LOGOS_CATALOG_DIR,
   DB_PATHS,
   BIBLIA_API_KEY,
-  LOGOS_LINK_STYLE,
-  DEFAULT_BIBLE_RESOURCE_ID,
   OPTIONAL_DB_NAMES,
   RESTORE_FOCUS,
 } from "./config.js";
@@ -36,9 +34,12 @@ import {
   buildGuideUrl,
   buildFactbookUrl,
   buildWordStudyUrl,
-  buildSearchAllUrl,
+  buildSearchUrl,
+  lemmaLanguage,
+  SEARCH_HISTORY_KIND,
+  type SearchKind,
 } from "./services/logos-urls.js";
-import { resolveKnowledgeId, resolveGuideTarget } from "./services/knowledge-lookup.js";
+import { resolveKnowledgeId, resolveGuideTarget, lookupKnowledgeLabels } from "./services/knowledge-lookup.js";
 import { expandRange, parseReference } from "./services/reference-parser.js";
 import { logosRawToHuman } from "./services/logos-books.js";
 import {
@@ -53,7 +54,7 @@ import {
 import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources } from "./services/catalog-reader.js";
 import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
 import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, waitForHistoryVisit } from "./services/study-data.js";
-import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
+import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
 
 function text(s: string) {
   return { content: [{ type: "text" as const, text: s }] };
@@ -139,30 +140,52 @@ function formatReadingLists(progress: ReadingProgress): string {
   return sections.join("\n\n");
 }
 
+// Logos does not report a Factbook ID that does not exist: the panel keeps
+// showing the previous entry, while history still records a row for the
+// request under the previous entry's name. So a confirmed open is only
+// trusted when the name Logos reports is one it lists for the requested ID.
+function factbookCaution(kbId: string, confirmation: HistoryConfirmation): string {
+  if (confirmation.status !== "confirmed") return "";
+  // Logos records a Factbook visit with the entry's name in the title
+  // ("Factbook | Abraham") and an empty subtitle.
+  const shownName = (confirmation.visit.subtitle ?? confirmation.visit.title.replace(/^Factbook\s*\|\s*/i, "")).trim();
+  if (!shownName) return "";
+  let labels: string[];
+  try {
+    labels = lookupKnowledgeLabels(kbId);
+  } catch {
+    return "";
+  }
+  if (labels.length === 0) return "";
+  const shown = shownName.toLowerCase();
+  return labels.some((l) => l.trim().toLowerCase() === shown)
+    ? ""
+    : ` Caution: Logos's Factbook reports "${shownName}", which is not a name Logos lists for \`${kbId}\`, so the entry may not have opened. Check the panel.`;
+}
+
 async function main() {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
   // ── 1. navigate_passage ──────────────────────────────────────────────────
   server.tool(
     "navigate_passage",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's most-used Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or (macOS) to position the app before capture_panel_screenshot. With the current link style, waits up to 8 seconds for Logos to confirm the passage opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or (macOS) to position the app before capture_panel_screenshot. With the current link style, waits up to 8 seconds for Logos to confirm the passage opened and reports what it opened.",
     {
       reference: z.string().describe("Bible reference (e.g., 'Genesis 1:1', 'Romans 8:28-30')"),
       bible_resource_id: z.string().optional()
-        .describe("Resource ID of the Bible to open it in, e.g. 'LLS:LEB' (find IDs with get_library_catalog type 'Bible'). Default: the user's most-used Bible, else LLS:LEB"),
+        .describe("Resource ID of the Bible to open it in, e.g. 'LLS:LEB' (find IDs with get_library_catalog type 'Bible'). Default: the user's preferred Bible"),
     },
     async ({ reference, bible_resource_id }) => {
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
-      const bibleId = bible_resource_id ?? getPreferredBibleResourceId() ?? DEFAULT_BIBLE_RESOURCE_ID;
-      // Current links open the passage as a resource, which Logos records.
-      const target: HistoryTarget = { kind: "resource", resourceId: bibleId, reference };
-      const before = LOGOS_LINK_STYLE === "current" ? snapshotHistory(target) : null;
-      const result = await launchLogosUrl(() => buildPassageUrl(reference, bibleId));
+      // With no Bible named, the link opens the user's preferred Bible; the
+      // history check then accepts whichever resource landed on the reference.
+      const target: HistoryTarget = { kind: "resource", resourceId: bible_resource_id, reference };
+      const before = snapshotHistory(target);
+      const result = await launchLogosUrl(() => buildPassageUrl(reference, bible_resource_id));
       if (!result.success) return err(`Failed to open passage: ${result.error}`);
-      if (LOGOS_LINK_STYLE === "legacy") {
-        return text(`Dispatched to Logos: Bible passage ${reference}. ${DISPATCHED_NOTE}${uiFollowUpHint("bible")}`);
-      }
-      const what = `Bible passage ${reference} in \`${bibleId}\``;
+      const what = bible_resource_id
+        ? `Bible passage ${reference} in \`${bible_resource_id}\``
+        : `Bible passage ${reference} in the preferred Bible`;
       return text(openConfirmationText(await waitForHistoryVisit(target, before), what, "bible"));
     }
   );
@@ -476,16 +499,17 @@ async function main() {
   // ── 11. open_word_study ──────────────────────────────────────────────────
   server.tool(
     "open_word_study",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open Bible Word Study in Logos for a Greek, Hebrew, or English word. Current Logos does not accept the word via link, so it opens empty and the user must type the word — this tool's reply says so. Use to send the user to a word study.",
-    { word: z.string().describe("The word to study (e.g., 'agape', 'hesed', 'justification')") },
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open Bible Word Study in Logos for a Greek, Hebrew, or English word. The study runs on the word given: pass Greek or Hebrew in its own script (e.g. 'ἀγάπη', 'חֶסֶד') for an original-language study; a transliteration such as 'agape' is studied as an English word. Waits up to 8 seconds for Logos to confirm and reports what it opened.",
+    { word: z.string().describe("The word to study, in its own script (e.g., 'ἀγάπη', 'חֶסֶד', 'justification')") },
     async ({ word }) => {
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
+      // Logos records the study under "lemma.lbs.<lang>.<word>".
+      const lemma = `lemma.lbs.${lemmaLanguage(word)}.${word.trim()}`;
+      const target: HistoryTarget = { kind: "guide", guideTitle: "Bible Word Study", lemma };
+      const before = snapshotHistory(target);
       const result = await launchLogosUrl(() => buildWordStudyUrl(word));
       if (!result.success) return err(`Failed to open word study: ${result.error}`);
-      if (LOGOS_LINK_STYLE === "current") {
-        return text(`Opened Bible Word Study. Logos does not accept the word via link — ask the user to type "${word}" into it (use \`g:\` / \`h:\` for Greek/Hebrew, e.g. \`g:agape\`).`);
-      }
-      return text(`Dispatched to Logos: word study for "${word}". ${DISPATCHED_NOTE}${uiFollowUpHint("wordstudy")}`);
+      return text(openConfirmationText(await waitForHistoryVisit(target, before), `Bible Word Study on "${word}"`, "wordstudy"));
     }
   );
 
@@ -501,18 +525,7 @@ async function main() {
     async ({ topic, kb_id }) => {
       const input = kb_id ?? topic;
       if (!input) return err("Provide a topic name or a kb_id.");
-      // Legacy Factbook links take a topic name; a knowledge-base ID would open nothing.
-      if (kb_id && LOGOS_LINK_STYLE === "legacy") {
-        return err("Opening a Factbook entry by kb_id needs LOGOS_LINK_STYLE=current. Pass the topic name instead.");
-      }
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
-
-      if (LOGOS_LINK_STYLE === "legacy") {
-        const result = await launchLogosUrl(() => buildFactbookUrl(input));
-        return result.success
-          ? text(`Dispatched to Logos: Factbook entry for "${input}". ${DISPATCHED_NOTE}${uiFollowUpHint("factbook")}`)
-          : err(`Failed to open Factbook: ${result.error}`);
-      }
 
       const resolution = resolveKnowledgeId(input);
       if (resolution.status === "unavailable") return err(resolution.message);
@@ -527,8 +540,15 @@ async function main() {
       const before = snapshotHistory(target);
       const result = await launchLogosUrl(() => buildFactbookUrl(entry.id));
       if (!result.success) return err(`Failed to open Factbook: ${result.error}`);
+      // An ID missing from the index almost certainly does not exist. Logos
+      // still records a history row for it while showing the previous entry,
+      // so the history check cannot be trusted here.
+      if (resolution.indexed === false) {
+        return text(`Sent Factbook ID \`${entry.id}\` to Logos, but that ID is not in Logos's index, so it probably does not exist. Logos does not report a missing entry: its Factbook keeps showing the previous one. Look the name up with the topic parameter instead.`);
+      }
       const what = `Factbook entry ${entry.label} (\`${entry.id}\`)`;
-      return text(openConfirmationText(await waitForHistoryVisit(target, before), what, "factbook"));
+      const confirmation = await waitForHistoryVisit(target, before);
+      return text(openConfirmationText(confirmation, what, "factbook") + factbookCaution(entry.id, confirmation));
     }
   );
 
@@ -640,9 +660,7 @@ async function main() {
     async ({ guide_type, reference }) => {
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
 
-      // Legacy links only ever took a Bible reference; keep that behavior.
-      const resolution: GuideTargetResolution =
-        LOGOS_LINK_STYLE === "legacy" ? { status: "bible", reference } : resolveGuideTarget(guide_type, reference);
+      const resolution: GuideTargetResolution = resolveGuideTarget(guide_type, reference);
       if (resolution.status === "unavailable") return err(resolution.message);
       if (resolution.status === "invalid") return err(`Failed to open guide: ${resolution.message}`);
       if (resolution.status === "not_found") {
@@ -659,7 +677,7 @@ async function main() {
       const subject =
         resolution.status === "bible" ? resolution.reference : `${resolution.entry.label} (\`${resolution.entry.id}\`)`;
       const historyTarget: HistoryTarget = { kind: "guide", guideTitle: guide_type, subject: target };
-      const before = LOGOS_LINK_STYLE === "current" ? snapshotHistory(historyTarget) : null;
+      const before = snapshotHistory(historyTarget);
       const result = await launchLogosUrl(() => buildGuideUrl(guide_type, target));
       if (!result.success) return err(`Failed to open guide: ${result.error}`);
       return text(openConfirmationText(await waitForHistoryVisit(historyTarget, before), `${guide_type} for ${subject}`, "guide"));
@@ -669,19 +687,27 @@ async function main() {
   // ── 17. search_all ────────────────────────────────────────────────────────
   server.tool(
     "search_all",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Run a search across ALL resources in the Logos library (not just Bible text) in Logos's Search panel. Use for broad research. With the current link style, waits up to 8 seconds for Logos to confirm the search opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Run a search in Logos's Search panel: across everything (default), in Bible text only, or in library books only. Use for broad research. Waits up to 8 seconds for Logos to confirm the search opened and reports what it opened.",
     {
       query: z.string().describe("Search query (e.g., 'justification by faith', 'baptism')"),
       kind: z.enum(["all", "bible", "books"]).optional()
         .describe("Search scope: 'all' = everything (default), 'bible' = Bible text, 'books' = library resources."),
     },
-    async ({ query }) => {
+    async ({ query, kind }) => {
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
-      const target: HistoryTarget = { kind: "search", query, searchKind: "AllSearch" };
-      const before = LOGOS_LINK_STYLE === "current" ? snapshotHistory(target) : null;
-      const result = await launchLogosUrl(() => buildSearchAllUrl(query));
+      const searchKind: SearchKind = kind ?? "all";
+      const target: HistoryTarget = { kind: "search", query, searchKind: SEARCH_HISTORY_KIND[searchKind] };
+      const before = snapshotHistory(target);
+      const result = await launchLogosUrl(() => buildSearchUrl(query, searchKind));
       if (!result.success) return err(`Failed to open search: ${result.error}`);
-      return text(openConfirmationText(await waitForHistoryVisit(target, before), `search for "${query}" across all resources`, "searchall"));
+      const scope =
+        searchKind === "all" ? "across all resources" : searchKind === "bible" ? "in Bible text" : "in library books";
+      // Bible and Books searches reuse the resource scope last chosen in that tab.
+      const scopeNote =
+        searchKind === "all"
+          ? ""
+          : " Logos reuses the resource scope last chosen in that search tab, so results may be limited to it.";
+      return text(openConfirmationText(await waitForHistoryVisit(target, before), `search for "${query}" ${scope}`, "searchall") + scopeNote);
     }
   );
 

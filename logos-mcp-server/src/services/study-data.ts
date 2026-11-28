@@ -466,7 +466,12 @@ function matchesIdentity(b: Bookmark, target: HistoryTarget): boolean {
   if (b.kind !== BOOKMARK_KIND[target.kind]) return false;
   switch (target.kind) {
     case "resource":
-      return b.values.get("Id") === target.resourceId;
+      // Without a resource ID the link opened the user's preferred Bible,
+      // which is not known in advance: any resource that landed on the
+      // requested reference counts.
+      return target.resourceId === undefined
+        ? matchesLocation(b, target)
+        : b.values.get("Id") === target.resourceId;
     case "guide":
       return (b.values.get("TemplateName") ?? "").toLowerCase() === target.guideTitle.replace(/\s+/g, "").toLowerCase();
     case "factbook":
@@ -484,6 +489,11 @@ function matchesLocation(b: Bookmark, target: HistoryTarget): boolean {
       return !target.reference || startsAt(b.values.get("Reference"), target.reference);
     case "guide": {
       const key = b.values.get("Key");
+      // Bible Word Study records Key=Word|lemma=lemma.lbs.<lang>.<word>.
+      if (target.lemma !== undefined) {
+        const stored = key === undefined ? undefined : splitBookmark(safeDecode(key)).values.get("lemma");
+        return storedEquals(stored, target.lemma, true);
+      }
       // Sermon Starter Guide ignores its subject and records no Key (PR 1).
       if (!target.subject || key === undefined) return true;
       // Key=BibleReference%7cref%3dbible.64.5.14 → "BibleReference|ref=bible.64.5.14".
@@ -508,7 +518,10 @@ function readTargetRows(target: HistoryTarget): HistoryRow[] | null {
   if (!db) return null;
   try {
     // Narrow by the bookmark's leading text; matchesIdentity decides.
-    const head = target.kind === "resource" ? `Resource|Id=${target.resourceId}` : BOOKMARK_KIND[target.kind];
+    const head =
+      target.kind === "resource" && target.resourceId !== undefined
+        ? `Resource|Id=${target.resourceId}`
+        : BOOKMARK_KIND[target.kind];
     const rows = db.prepare(`
       SELECT Id, Title, Subtitle, LastVisited, Bookmark FROM History
       WHERE IsDeleted = 0 AND (Bookmark LIKE ? ESCAPE '\\' OR Bookmark = ?)
@@ -597,7 +610,14 @@ export async function waitForHistoryVisit(
     } catch {
       // retry at the next interval
     }
-    const fresh = rows.find((r) => !before.ids.has(r.Id));
+    // Logos writes a Factbook row even for an ID that does not exist (under
+    // the previous entry's name), and that row can land late, inside the next
+    // call's wait. So a Factbook row confirms only the ID it records.
+    const fresh = rows.find(
+      (r) =>
+        !before.ids.has(r.Id) &&
+        (target.kind !== "factbook" || matchesLocation(splitBookmark(r.Bookmark), target))
+    );
     if (fresh) return { status: "confirmed", visit: historyRowToVisit(fresh) };
     if (Date.now() >= deadline) {
       return before.alreadyShowing

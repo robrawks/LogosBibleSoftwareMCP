@@ -86,11 +86,30 @@ describe("knowledge lookup with AutoComplete.db present", () => {
     expect(lookup.resolveKnowledgeId("Nobody")).toEqual({ status: "not_found" });
   });
 
-  it("passes a knowledge-base ID through without a lookup", () => {
-    expect(lookup.resolveKnowledgeId(" bk.#Moses ")).toEqual({
+  it("resolves a listed knowledge-base ID to its entry", () => {
+    const r = lookup.resolveKnowledgeId(" bk.#Moses ");
+    expect(r.status).toBe("resolved");
+    if (r.status === "resolved") {
+      expect(r.indexed).toBe(true);
+      expect(r.entry.id).toBe("bk.#Moses");
+      expect(r.entry.label).toBe("Moses");
+      expect(r.entry.kind).toBe("Man");
+    }
+  });
+
+  it("still resolves an unlisted ID but marks it as not indexed", () => {
+    // Logos keeps showing the previous Factbook entry for an ID that does not
+    // exist, so callers warn instead of reporting a confirmed open.
+    expect(lookup.resolveKnowledgeId("bk.#Zzyzxq")).toEqual({
       status: "resolved",
-      entry: { id: "bk.#Moses", label: "bk.#Moses", kind: null, description: null },
+      entry: { id: "bk.#Zzyzxq", label: "bk.#Zzyzxq", kind: null, description: null },
+      indexed: false,
     });
+  });
+
+  it("lists every name Logos gives an ID", () => {
+    expect(lookup.lookupKnowledgeLabels("bk.#Moses").sort()).toEqual(["Moisés", "Moses"]);
+    expect(lookup.lookupKnowledgeLabels("bk.#Zzyzxq")).toEqual([]);
   });
 
   it("filters matches by entry kind", () => {

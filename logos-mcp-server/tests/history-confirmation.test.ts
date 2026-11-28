@@ -214,6 +214,18 @@ describe("history confirmation for guides, Factbook entries and searches", () =>
     expect(r.status === "confirmed" && r.visit.id).toBe("f3");
   });
 
+  it("does not take a late row for another Factbook ID as this visit", async () => {
+    // Logos records a nonexistent ID under the previous entry's name, and the
+    // row can land while the next call is waiting.
+    const target = factbook("bk.@BethlehemOfJudah");
+    const before = studyData.snapshotHistory(target);
+    addRow(historyPath, "f4", "Factbook | Moses", "", "Factbook|ReportId=ref:bk.#Zzyzxq");
+    expect(await studyData.waitForHistoryVisit(target, before, FAST)).toEqual({ status: "unconfirmed" });
+    addRow(historyPath, "f5", "Factbook | Bethlehem (of Judah)", "", "Factbook|ReportId=ref:bk.@BethlehemOfJudah");
+    const r = await studyData.waitForHistoryVisit(target, before, FAST);
+    expect(r.status === "confirmed" && r.visit.id).toBe("f5");
+  });
+
   it("confirms a new search row of the same kind, and only that kind", async () => {
     const all = search("grace");
     const books = search("grace", "BooksSearch");

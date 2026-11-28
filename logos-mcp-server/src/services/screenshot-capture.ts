@@ -18,15 +18,15 @@ import { existsSync, mkdirSync, writeFileSync } from "fs";
 import { readFile, unlink } from "fs/promises";
 import { join } from "path";
 import { toLogosUrlRef } from "./reference-parser.js";
+import { isLogosRunning, openUrl } from "./logos-app.js";
 import {
-  isLogosRunning,
-  openUrl,
   buildPassageUrl,
   buildFactbookUrl,
   buildWordStudyUrl,
   buildGuideUrl,
   buildSearchUrl,
-} from "./logos-app.js";
+} from "./logos-urls.js";
+import { isKnowledgeId, resolveKnowledgeId } from "./knowledge-lookup.js";
 import {
   HELPER_CACHE_DIR,
   WINDOW_HELPER_BIN,
@@ -270,6 +270,11 @@ export function buildNavigationUrl(
       if (!options.reference) {
         throw new Error("Factbook panel requires a reference/topic (e.g., 'Moses')");
       }
+      // Factbook opens by knowledge-base ID; captureLogosPanel resolves a
+      // plain name to one before calling this.
+      if (!isKnowledgeId(options.reference)) {
+        throw new Error("Factbook panel requires a knowledge-base ID such as 'bk.#Moses'");
+      }
       return {
         url: buildFactbookUrl(options.reference),
         description: `Factbook: ${options.reference}`,
@@ -294,7 +299,7 @@ export function buildNavigationUrl(
         throw new Error("Guide panel requires a guide_type (e.g., 'Exegetical Guide')");
       }
       return {
-        url: buildGuideUrl(options.guideType, options.reference),
+        url: buildGuideUrl(options.guideType, { kind: "bible", reference: options.reference }),
         description: `${options.guideType}: ${options.reference}`,
       };
     }
@@ -412,10 +417,25 @@ export async function captureLogosPanel(
     };
   }
 
-  // 2. Build navigation URL
+  // 2. Build navigation URL. A Factbook name is first resolved to its
+  // knowledge-base ID through Logos's own index.
+  let navOptions = options;
+  if (panelType === "factbook" && options.reference && !isKnowledgeId(options.reference)) {
+    const resolution = resolveKnowledgeId(options.reference);
+    if (resolution.status === "resolved") {
+      navOptions = { ...options, reference: resolution.entry.id };
+    } else if (resolution.status === "ambiguous") {
+      const ids = resolution.matches.map((m) => m.id).join(", ");
+      return { success: false, error: `"${options.reference}" matches several Factbook entries (${ids}); pass one of these IDs as the reference.` };
+    } else if (resolution.status === "not_found") {
+      return { success: false, error: `No Factbook entry named "${options.reference}".` };
+    } else {
+      return { success: false, error: resolution.message };
+    }
+  }
   let nav: NavigationUrl;
   try {
-    nav = buildNavigationUrl(panelType, options);
+    nav = buildNavigationUrl(panelType, navOptions);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { success: false, error: msg };
