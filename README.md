@@ -8,13 +8,28 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 - **A Socratic Bible Study agent** that guides you through Scripture using questions (not lectures), welcoming any denominational background, with four questioning layers: Observation, Interpretation, Correlation, and Application
 - **A QA Tool Tester agent** that systematically exercises all tools and produces a pass/fail/skip report
 
+## Easiest install: the Claude desktop extension
+
+If you use the Claude desktop app (Chat or Cowork) and only want the tools, you need no Node.js, no terminal and none of the setup further down.
+
+1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
+2. Double-click the file. Claude opens and offers to install it. If nothing happens, open Settings in Claude, then Extensions, then Advanced settings, and choose "Install Extension…".
+3. Optionally paste a free Biblia API key from [bibliaapi.com](https://bibliaapi.com/). Only the tools that read and search Bible text need it; your library, notes and highlights work without it. Leave the two folder settings empty.
+4. Ask Claude something like "use the Logos tools to list my notes on Romans 8".
+
+Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings the 32 tools; the Socratic Bible Study agent is a Claude Code feature and needs the setup below. To update, download the newer file and install it the same way.
+
+Tested in Cowork on Windows 11 with Verbum 55. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
+
 ## Prerequisites
+
+These are for the developer setup with Claude Code. The desktop extension above needs only Logos and the Claude app.
 
 | Requirement | Details |
 |-------------|---------|
 | **macOS or Windows** | macOS uses the `open` command and AppleScript; Windows uses the registered `logos4:` protocol handler and `tasklist` |
 | **Logos Bible Software** | macOS: `/Applications/Logos.app` (tested with v48); Windows: standard install under `%LOCALAPPDATA%Logos` (tested with v54). Verbum (the Catholic edition) is also supported (tested with v55 on Windows): it registers the same URL protocols and uses the same data layout under its own directory |
-| **Node.js** | v20+ (better-sqlite3 12 no longer supports Node 18) |
+| **Node.js** | v20+ (better-sqlite3 12 no longer supports Node 18). On v22.13 or later the server can also read Logos's databases with Node's built-in SQLite, so it keeps working when the `better-sqlite3` add-on cannot be installed or built |
 | **Claude Code** | Anthropic's CLI tool ([install guide](https://docs.anthropic.com/en/docs/claude-code)) |
 | **Biblia API Key** | Free key from [bibliaapi.com](https://bibliaapi.com/) |
 | **Xcode Command Line Tools** | macOS only: `clang` is required to compile the window-capture helper used by `capture_panel_screenshot` (install: `xcode-select --install`) |
@@ -225,6 +240,7 @@ LogosBibleSoftwareMCP/
 │   │   │   ├── logos-urls.ts          # Links the UI tools send to Logos
 │   │   │   ├── logos-app.ts           # Launching links; is Logos running
 │   │   │   ├── knowledge-lookup.ts    # Factbook names -> knowledge-base IDs
+│   │   │   ├── sqlite.ts              # SQLite engines: better-sqlite3, or Node's built-in
 │   │   │   ├── db.ts                  # Shared read-only SQLite helpers
 │   │   │   ├── sqlite-reader.ts       # Read-only Logos SQLite access
 │   │   │   ├── study-data.ts          # Reading plans, progress, history, passage lists
@@ -232,10 +248,15 @@ LogosBibleSoftwareMCP/
 │   │   │   └── screenshot-capture.ts  # macOS window capture
 │   │   └── utils/                     # clippings.ts (blob decoding), output.ts (json format), strip-markup.ts, tool-text.ts
 │   ├── tests/                         # Vitest suite; helpers/ builds fixture databases and runs the server over stdio
+│   ├── extension/manifest.json        # Desktop extension manifest (settings form, metadata)
+│   ├── scripts/build-extension.mjs    # Bundles the server and packs the .mcpb
+│   ├── build/                         # Extension output (after npm run extension)
 │   └── dist/                          # Built output (after npm run build)
 ```
 
-Run the tests with `cd logos-mcp-server && npm test`. They use fixture databases, so they don't need Logos or a Biblia API key.
+Run the tests with `cd logos-mcp-server && npm test`. They use fixture databases, so they don't need Logos or a Biblia API key. To run them on Node's built-in SQLite instead of better-sqlite3, set `LOGOS_SQLITE_ENGINE=node`.
+
+Build the desktop extension with `cd logos-mcp-server && npm run extension`. It bundles the server into one JavaScript file and writes `build/logos-bible-<version>.mcpb`.
 
 ## How It Works
 
@@ -347,6 +368,8 @@ The `passage` filter of `get_user_notes` and `get_user_highlights` matches on th
 **"BIBLIA_API_KEY is not set"** - Get a free key at [bibliaapi.com](https://bibliaapi.com/) and add it to the `env` block in `.mcp.json`. Bible-text tools need it, but Logos-local tools (notes, highlights, clippings, library catalog) work without it.
 
 **"Database not found"** - Logos isn't installed, or your data is at a non-standard path. Locate your databases (macOS: `find ~/Library/Application\ Support/Logos4 -name "*.db" -maxdepth 5`; Windows PowerShell: `Get-ChildItem $env:LOCALAPPDATA\Logos -Recurse -Filter *.db`) and set `LOGOS_DATA_DIR`.
+
+**"No SQLite engine could be loaded"** - The server reads Logos's databases with `better-sqlite3` when that add-on loads, and otherwise with the SQLite built into Node 22.13 and later. This error means neither is available: update Node, or run `npm rebuild better-sqlite3` in `logos-mcp-server`. The `diagnose` tool reports which engine and Node version are in use.
 
 **Screenshot tool fails** - Check that your terminal app has Screen Recording permission (System Settings → Privacy & Security → Screen Recording) and that Xcode Command Line Tools are installed (`xcode-select --install`).
 
