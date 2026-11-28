@@ -10,7 +10,7 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 
 ## Easiest install: the Claude desktop extension
 
-If you use the Claude desktop app and only want the tools, you need no Node.js, no terminal and none of the setup further down. The extension works inside the app (Cowork, and Claude Code sessions in the app's Code tab). Claude Code run from a terminal does not load desktop extensions; for that, and for the Socratic Bible Study agent, use the setup below.
+If you use the Claude desktop app and only want the tools, you need no Node.js, no terminal and none of the setup further down. The extension works in both of the app's tabs, Claude and Code. Claude Code run from a terminal does not load desktop extensions; for that, and for the Socratic Bible Study agent, use the setup below.
 
 1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
 2. In Claude, open Settings, then Desktop app, then Extensions, and open Advanced settings. Drag the file onto that page, or choose "Install Extension…" and pick it.
@@ -22,7 +22,7 @@ Each tool starts out set to ask for permission before it runs. You can change th
 
 Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings the 32 tools; the Socratic Bible Study agent is a Claude Code feature and needs the setup below. To update, download the newer file and install it the same way.
 
-Tested in Cowork on Windows 11 with Verbum 55. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
+Tested in the Claude desktop app on Windows 11 with Verbum 55. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
 
 ## Prerequisites
 
