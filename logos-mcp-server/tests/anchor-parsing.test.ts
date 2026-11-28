@@ -1,12 +1,15 @@
 import { describe, it, expect } from "vitest";
 import {
   parseAnchorReference,
+  parseAnchorRawReferences,
   parseTagsJson,
 } from "../src/services/sqlite-reader.js";
+import { logosRawToHuman } from "../src/services/logos-books.js";
 
 // Fixtures are modeled on real AnchorsJson/TagsJson values observed in
-// notestool.db (NotesToolManager) on a current Logos install. Book numbers
-// follow Logos' scheme: OT 1–39, deuterocanon 40–60, NT 61–87.
+// notestool.db (NotesToolManager). Book numbers follow Logos's own numbering,
+// verified on Logos 54 (design doc F1/F3): Acts is 65, Romans 66; 40–60 are
+// the deuterocanon (order verified on Verbum 55).
 
 describe("parseAnchorReference", () => {
   it("parses a simple bible reference anchor", () => {
@@ -48,6 +51,18 @@ describe("parseAnchorReference", () => {
     ).toBe("2 Kings 5:13");
   });
 
+  it("labels New Testament books by Logos numbering", () => {
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.64.1.45"}}]')).toBe(
+      "John 1:45"
+    );
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.66.8.28"}}]')).toBe(
+      "Romans 8:28"
+    );
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.87.22.21"}}]')).toBe(
+      "Revelation 22:21"
+    );
+  });
+
   it("returns the first bible reference when multiple anchors exist", () => {
     const json =
       '[{"workflow":{"templateId":"WORKFLOW:BASIC-BIBLICAL-TOPIC-STUDY","workflowKey":"bk.%GiftsOfTheHolySpirit","responseId":"08C0D3E2B51D93DBF5AD1F399A38967B"}},{"reference":{"raw":"bible.65.3.21-65.3.23"}}]';
@@ -66,13 +81,10 @@ describe("parseAnchorReference", () => {
     ).toBeNull();
   });
 
-  it("returns null for out-of-range book numbers", () => {
-    expect(parseAnchorReference('[{"reference":{"raw":"bible.88.1.18"}}]')).toBeNull();
-    expect(parseAnchorReference('[{"reference":{"raw":"bible.0.1.3"}}]')).toBeNull();
-  });
-
-  it("labels deuterocanonical books instead of dropping them", () => {
-    expect(parseAnchorReference('[{"reference":{"raw":"bible.44.1.1"}}]')).toBe("Sirach 1:1");
+  it("labels deuterocanonical anchors and returns null for out-of-range numbers", () => {
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.44.3.21"}}]')).toBe("Sirach 3:21");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.50.1.3"}}]')).toBe("1 Maccabees 1:3");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.88.1.1"}}]')).toBeNull();
   });
 
   it("returns null for null/empty/malformed JSON", () => {
@@ -115,5 +127,76 @@ describe("parseTagsJson", () => {
     expect(parseTagsJson("")).toEqual([]);
     expect(parseTagsJson("not json")).toEqual([]);
     expect(parseTagsJson('{"not":"an array"}')).toEqual([]);
+  });
+});
+
+describe("parseAnchorRawReferences", () => {
+  it("returns every bible raw reference in anchor order", () => {
+    const json =
+      '[{"reference":{"raw":"bible.66.8.28"}},{"textRange":{"resourceId":"LLS:LEB"}},{"reference":{"raw":"bible.44.1.1"}},{"reference":{"raw":"bk.%Grace"}}]';
+    expect(parseAnchorRawReferences(json)).toEqual(["bible.66.8.28", "bible.44.1.1"]);
+  });
+
+  it("returns an empty array for missing or malformed JSON", () => {
+    expect(parseAnchorRawReferences(null)).toEqual([]);
+    expect(parseAnchorRawReferences("not json")).toEqual([]);
+    expect(parseAnchorRawReferences('{"a":1}')).toEqual([]);
+  });
+});
+
+// Cases carried over from PR #11 (pauxier-coder), which fixed the same
+// numbering bug independently. The references marked "real" were read out of a
+// live notestool.db and cross-checked against the note text anchored to them.
+describe("Logos book numbering (cases from PR #11)", () => {
+  it("maps New Testament book numbers using Logos numbering", () => {
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.68.5.11-68.5.21"}}]')).toBe("2 Corinthians 5:11-21");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.70.1.4-70.1.14"}}]')).toBe("Ephesians 1:4-14");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible+esv.80.1.2"}}]')).toBe("James 1:2");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible+esv.64.1.1"}}]')).toBe("John 1:1");
+  });
+
+  it("does not read 61-66 as the Protestant books of the same number", () => {
+    // bible.61 is Matthew in Logos; a Protestant 1-66 table calls it 2 Peter.
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.61.5.3"}}]')).toBe("Matthew 5:3");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.66.8.28"}}]')).toBe("Romans 8:28");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.87.21.4"}}]')).toBe("Revelation 21:4");
+  });
+
+  it("parses book-only anchors", () => {
+    // Logos writes a whole-book highlight as "bible.70" with no chapter (real).
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.70"}}]')).toBe("Ephesians");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.18"}}]')).toBe("Job");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible+esv.19"}}]')).toBe("Psalms");
+  });
+
+  it("still parses chapter-only and verse anchors after book-only support", () => {
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.19.98"}}]')).toBe("Psalms 98");
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.18.42.7-18.42.9"}}]')).toBe("Job 42:7-9");
+  });
+
+  it("returns null only for numbers outside the Logos range", () => {
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.0.3.21"}}]')).toBeNull();
+    expect(parseAnchorReference('[{"reference":{"raw":"bible.88.1.1"}}]')).toBeNull();
+  });
+
+  it("decodes a verse range within one chapter", () => {
+    expect(logosRawToHuman("bible.70.1.4-70.1.14")).toBe("Ephesians 1:4-14");
+  });
+
+  it("decodes a range in the Logos-numbered New Testament", () => {
+    expect(logosRawToHuman("bible.68.5.11-68.5.21")).toBe("2 Corinthians 5:11-21");
+  });
+
+  it("decodes a chapter-only reference", () => {
+    expect(logosRawToHuman("bible.19.98")).toBe("Psalms 98");
+  });
+
+  it("returns null for a non-bible workflow key", () => {
+    expect(logosRawToHuman("bk.%goodnessOfGod")).toBeNull();
+  });
+
+  it("returns null rather than throwing on junk", () => {
+    expect(logosRawToHuman("")).toBeNull();
+    expect(logosRawToHuman("bible.")).toBeNull();
   });
 });

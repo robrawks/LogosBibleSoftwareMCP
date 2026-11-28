@@ -26,12 +26,25 @@ for (const envPath of [
 
 const IS_WINDOWS = process.platform === "win32";
 
-const LOGOS_ROOT = IS_WINDOWS
-  ? join(
-      process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"),
-      "Logos"
-    )
-  : join(homedir(), "Library", "Application Support", "Logos4");
+// Verbum (the Catholic edition of Logos) ships the same engine and data
+// layout under its own root directory. Prefer Logos when installed, else
+// fall back to Verbum; a missing root falls through to the Logos default
+// so error messages keep pointing at the expected location.
+function detectLogosRoot(): string {
+  const candidates = IS_WINDOWS
+    ? ["Logos", "Verbum"].map((app) =>
+        join(
+          process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"),
+          app
+        )
+      )
+    : ["Logos4", "Verbum"].map((app) =>
+        join(homedir(), "Library", "Application Support", app)
+      );
+  return candidates.find((p) => existsSync(p)) ?? candidates[0];
+}
+
+const LOGOS_ROOT = detectLogosRoot();
 const FALLBACK_PROFILE_ID = "a3wo155q.w14";
 
 interface ProfileDir {
@@ -131,7 +144,18 @@ export const DB_PATHS = {
   sermons: join(LOGOS_DATA_DIR, "Documents", "Sermon", "Sermon.db"),
   readingPlans: join(LOGOS_DATA_DIR, "Documents", "ReadingPlan", "ReadingPlan.db"),
   catalog: join(LOGOS_CATALOG_DIR, "LibraryCatalog", "catalog.db"),
+  // Name -> knowledge-base ID lookup (~110 MB; queries touch only small tables).
+  autoComplete: join(LOGOS_CATALOG_DIR, "AutoComplete", "AutoComplete.db"),
+  readingProgress: join(LOGOS_CATALOG_DIR, "ReadingProgressManager", "readingprogressmanager.db"),
+  history: join(LOGOS_CATALOG_DIR, "HistoryManager", "history.db"),
 } as const;
+
+// DB_PATHS entries that only some Logos versions (or a Logos that has run at
+// least once) have. diagnose reports them as not present instead of failing;
+// their tools fall back or answer "not available". visualMarkup is absent on
+// Logos 54 (highlights moved to notestool.db); AutoComplete.db is built on
+// first run.
+export const OPTIONAL_DB_NAMES: ReadonlySet<string> = new Set(["visualMarkup", "autoComplete", "readingPlans", "readingLists", "readingProgress", "history", "passageLists", "sermons"]);
 
 // ─── Biblia API ──────────────────────────────────────────────────────────────
 
@@ -141,20 +165,34 @@ export const BIBLIA_API_BASE = "https://api.biblia.com/v1/bible";
 // LOGOS_DEFAULT_BIBLE (e.g. RVR60, KJV); see get_available_bibles.
 export const DEFAULT_BIBLE = (process.env.LOGOS_DEFAULT_BIBLE ?? "LEB").toUpperCase();
 
-// ─── Logos URL Schemes ───────────────────────────────────────────────────────
-
-export const LOGOS_URL_BASE = "logos4:";
-
 // ─── Screenshot Capture ─────────────────────────────────────────────────────
 
 // Private per-user cache dir (not world-writable /tmp) so a local attacker
 // can't pre-plant a malicious binary or symlink at a predictable path.
-export const HELPER_CACHE_DIR = join(homedir(), "Library", "Caches", "logos-mcp");
+export const HELPER_CACHE_DIR = IS_WINDOWS
+  ? join(
+      process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"),
+      "logos-mcp",
+      "cache"
+    )
+  : join(homedir(), "Library", "Caches", "logos-mcp");
 export const WINDOW_HELPER_BIN = join(HELPER_CACHE_DIR, "logos-window-helper");
 export const WINDOW_HELPER_SRC = join(HELPER_CACHE_DIR, "logos-window-helper.m");
+export const WINDOWS_CAPTURE_HELPER = join(HELPER_CACHE_DIR, "capture-logos-window.ps1");
+export const DISPATCH_HELPER = join(HELPER_CACHE_DIR, "dispatch-logos-url.ps1");
 export const SCREENSHOT_TEMP_DIR = HELPER_CACHE_DIR;
 export const DEFAULT_CAPTURE_WAIT_MS = 4000;
 export const MAX_CAPTURE_WAIT_MS = 15000;
+
+// ─── Behavior Toggles ────────────────────────────────────────────────────────
+
+// Windows only: Logos/Verbum brings itself to the foreground on every URL
+// dispatch. By default the server hands focus back to the window the user
+// was working in; set LOGOS_RESTORE_FOCUS=false to keep the stock behavior
+// where Logos stays in the foreground.
+export const RESTORE_FOCUS = !["false", "0", "no", "off"].includes(
+  (process.env.LOGOS_RESTORE_FOCUS ?? "true").trim().toLowerCase()
+);
 
 // ─── Server Info ─────────────────────────────────────────────────────────────
 
