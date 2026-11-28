@@ -34,16 +34,21 @@
     "dev": "tsx src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "diagnose": "node dist/cli.js"
+    "diagnose": "node dist/cli.js",
+    "extension": "node scripts/build-extension.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "better-sqlite3": "^12.11.1",
     "zod": "^3.24.2"
   },
+  "optionalDependencies": {
+    "better-sqlite3": "^12.11.1"
+  },
   "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.13.4",
+    "esbuild": "^0.27.3",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
     "vitest": "^3.0.5"
