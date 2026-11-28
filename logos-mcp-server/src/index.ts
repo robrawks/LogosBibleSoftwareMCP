@@ -27,6 +27,7 @@ import {
   openConfirmationText,
 } from "./utils/tool-text.js";
 import { resolveLimit, sanitizeLimit, toJsonText } from "./utils/output.js";
+import { passageListsText, viewPassageLists } from "./utils/passage-lists.js";
 
 // Service imports
 import { getBibleText, searchBible, scanReferences, comparePassages, getAvailableBibles, getPassageWithContext } from "./services/biblia-api.js";
@@ -1152,23 +1153,19 @@ async function main() {
   // ── 27. get_passage_lists ─────────────────────────────────────────────────
   server.tool(
     "get_passage_lists",
-    "List the user's saved passage lists from Logos — named lists of Bible references (e.g. key passages on a topic). Returns each list's title, date and passages. Use to reuse passages the user has already collected.",
-    { format: formatParam },
-    async ({ format }) => {
+    "List the user's saved passage lists from Logos — named lists of Bible references (e.g. key passages on a topic). Without title, returns an index: each list's title, date and number of passages, with its first few passages. With title, returns the matching lists in full. Use to reuse passages the user has already collected.",
+    {
+      title: z.string().optional().describe("Title of a list, or part of one, to get that list with all its passages (case-insensitive)"),
+      format: formatParam,
+    },
+    async ({ title, format }) => {
       const lists = getPassageLists();
-      if (format === "json") return json(lists);
+      if (format === "json") return json(lists === null ? null : viewPassageLists(lists, title));
       if (lists === null) {
         return text("Passage lists are not available on this Logos version (PassageList.db not found).");
       }
       if (lists.length === 0) return text("No passage lists found.");
-      const blocks = lists.map((l) => {
-        const date = l.modifiedDate ? ` (modified ${l.modifiedDate.slice(0, 10)})` : "";
-        const passages = l.passages.length > 0
-          ? l.passages.map((p) => `- ${p.reference}`).join("\n")
-          : "- (no passages)";
-        return `**${l.title ?? "(untitled list)"}**${date}\n${passages}`;
-      });
-      return text(`Found ${lists.length} passage lists:\n\n${blocks.join("\n\n")}`);
+      return text(passageListsText(lists, title));
     }
   );
 

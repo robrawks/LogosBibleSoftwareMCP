@@ -62,7 +62,24 @@ describe("study-data tools with every store present", () => {
 
   it("lists passage lists with readable passages", async () => {
     const { text } = await callTool(client, "get_passage_lists");
-    expect(text).toContain("**Sheol — Key Passages** (modified 2024-07-20)\n- Job 10:21-22\n- Ecclesiastes 9:10\n- Isaiah 5:14");
+    expect(text).toContain("Found 1 passage list (3 passages in all).");
+    expect(text).toContain("**Sheol — Key Passages** (3 passages, modified 2024-07-20)\n- Job 10:21-22\n- Ecclesiastes 9:10\n- Isaiah 5:14");
+  });
+
+  it("returns a passage list by part of its title, and says when none matches", async () => {
+    const found = await callTool(client, "get_passage_lists", { title: "sheol" });
+    expect(found.text).toContain('Found 1 passage list matching "sheol":');
+    expect(found.text).toContain("- Isaiah 5:14");
+    const none = await callTool(client, "get_passage_lists", { title: "Zion" });
+    expect(none.isError).toBe(false);
+    expect(none.text).toContain('No passage list has a title matching "Zion". The lists are:\n- Sheol — Key Passages');
+  });
+
+  it("returns passage lists as JSON with their size", async () => {
+    const { text } = await callTool(client, "get_passage_lists", { format: "json" });
+    expect(JSON.parse(text)).toEqual([
+      expect.objectContaining({ title: "Sheol — Key Passages", passageCount: 3, truncated: false }),
+    ]);
   });
 
   it.each(["last week", "2026-10-15garbage"])("rejects the malformed since date %j", async (since) => {
