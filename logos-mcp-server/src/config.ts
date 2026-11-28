@@ -22,6 +22,22 @@ for (const envPath of [
   }
 }
 
+/**
+ * A setting from the environment, or undefined when it is not really set. A
+ * desktop extension passes every option through, so one the user left blank
+ * arrives as an empty string or as its unfilled placeholder
+ * ("${user_config.logos_data_dir}"); neither is a value.
+ *
+ * @param name - Environment variable name.
+ * @param env - The environment to read; defaults to the process's.
+ * @returns The trimmed value, or undefined.
+ */
+export function envSetting(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const value = (env[name] ?? "").trim();
+  if (value === "" || /^\$\{[^}]*\}$/.test(value)) return undefined;
+  return value;
+}
+
 // ─── Logos Data Paths ────────────────────────────────────────────────────────
 
 const IS_WINDOWS = process.platform === "win32";
@@ -123,13 +139,13 @@ const PROFILE_ID = detectProfileId();
 const LOGOS_BASE = join(LOGOS_ROOT, "Documents", PROFILE_ID);
 
 export const LOGOS_DATA_DIR =
-  process.env.LOGOS_DATA_DIR ?? LOGOS_BASE;
+  envSetting("LOGOS_DATA_DIR") ?? LOGOS_BASE;
 
 // Catalog DB lives under Data/ (not Documents/)
 const LOGOS_CATALOG_BASE = join(LOGOS_ROOT, "Data", PROFILE_ID);
 
 export const LOGOS_CATALOG_DIR =
-  process.env.LOGOS_CATALOG_DIR ?? LOGOS_CATALOG_BASE;
+  envSetting("LOGOS_CATALOG_DIR") ?? LOGOS_CATALOG_BASE;
 
 export const DB_PATHS = {
   visualMarkup: join(LOGOS_DATA_DIR, "VisualMarkup", "visualmarkup.db"),
@@ -159,11 +175,11 @@ export const OPTIONAL_DB_NAMES: ReadonlySet<string> = new Set(["visualMarkup", "
 
 // ─── Biblia API ──────────────────────────────────────────────────────────────
 
-export const BIBLIA_API_KEY = process.env.BIBLIA_API_KEY ?? "";
+export const BIBLIA_API_KEY = envSetting("BIBLIA_API_KEY") ?? "";
 export const BIBLIA_API_BASE = "https://api.biblia.com/v1/bible";
 // Default Bible for the Biblia-backed text tools. Override with
 // LOGOS_DEFAULT_BIBLE (e.g. RVR60, KJV); see get_available_bibles.
-export const DEFAULT_BIBLE = (process.env.LOGOS_DEFAULT_BIBLE ?? "LEB").toUpperCase();
+export const DEFAULT_BIBLE = (envSetting("LOGOS_DEFAULT_BIBLE") ?? "LEB").toUpperCase();
 
 // ─── Screenshot Capture ─────────────────────────────────────────────────────
 
