@@ -2,7 +2,7 @@ import { DB_PATHS } from "../config.js";
 import { stripRichText } from "../utils/strip-markup.js";
 import { decodeLogosBlob, extractClippingText } from "../utils/clippings.js";
 import { getResourceTitles } from "./catalog-reader.js";
-import type Database from "better-sqlite3";
+import type { SqliteDb } from "./sqlite.js";
 import { openDb, escapeLike, hasTable } from "./db.js";
 import { logosBookNumber, logosRawToHuman, parseLogosBibleRef, rangesOverlap, type LogosBibleRange } from "./logos-books.js";
 import { parseReference, resolveBookName } from "./reference-parser.js";
@@ -171,7 +171,7 @@ function getHighlightsFromNotes(options: {
 // Logos 54+ keeps each anchor's Bible reference in NoteAnchorFacetReferences
 // (design doc F2). Returns NoteId -> raw references in anchor order; empty
 // when the table is absent (older installs) or no ids are given.
-function getFacetReferences(db: Database.Database, noteIds: number[]): Map<number, string[]> {
+function getFacetReferences(db: SqliteDb, noteIds: number[]): Map<number, string[]> {
   const refs = new Map<number, string[]>();
   if (noteIds.length === 0 || !hasTable(db, "NoteAnchorFacetReferences")) return refs;
   const CHUNK = 500; // stay well under SQLite's bound-parameter limit

@@ -1,0 +1,63 @@
+{
+  "manifest_version": "0.3",
+  "name": "logos-bible",
+  "display_name": "Logos Bible Software",
+  "version": "0.0.0",
+  "description": "Use your Logos or Verbum library, notes and highlights in Claude, and open passages, guides and word studies in the app.",
+  "long_description": "Connects Claude to the Logos Bible Software or Verbum installation on this computer. Claude can read Bible text, search your library catalog, find which of your books cover a passage, read your notes, highlights, clippings, reading plans and sermons, and open passages, guides, word studies and Factbook entries in Logos itself.\n\nYour Logos files are only read, never changed, and they stay on your computer. The Bible text and search tools use the Biblia web service and need a free API key from bibliaapi.com; everything else works without one.\n\nRequires Logos or Verbum installed on macOS or Windows.",
+  "author": {
+    "name": "Rob Pecoraro",
+    "url": "https://github.com/robrawks"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/robrawks/LogosBibleSoftwareMCP"
+  },
+  "homepage": "https://github.com/robrawks/LogosBibleSoftwareMCP",
+  "documentation": "https://github.com/robrawks/LogosBibleSoftwareMCP#readme",
+  "support": "https://github.com/robrawks/LogosBibleSoftwareMCP/issues",
+  "license": "MIT",
+  "keywords": ["bible", "logos", "verbum", "bible study", "notes", "highlights"],
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "BIBLIA_API_KEY": "${user_config.biblia_api_key}",
+        "LOGOS_DATA_DIR": "${user_config.logos_data_dir}",
+        "LOGOS_CATALOG_DIR": "${user_config.logos_catalog_dir}"
+      }
+    }
+  },
+  "tools_generated": true,
+  "user_config": {
+    "biblia_api_key": {
+      "type": "string",
+      "title": "Biblia API key (optional)",
+      "description": "A free key from bibliaapi.com. Needed only for reading and searching Bible text; your library, notes and highlights work without it.",
+      "sensitive": true,
+      "required": false
+    },
+    "logos_data_dir": {
+      "type": "directory",
+      "title": "Logos documents folder (leave empty)",
+      "description": "Found automatically. Set this only if the Logos tools cannot find your notes and highlights: the folder with a random name inside Logos's or Verbum's Documents folder.",
+      "required": false
+    },
+    "logos_catalog_dir": {
+      "type": "directory",
+      "title": "Logos data folder (leave empty)",
+      "description": "Found automatically. Set this only if the Logos tools cannot find your library: the folder with a random name inside Logos's or Verbum's Data folder.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": {
+      "node": ">=22.13.0"
+    }
+  },
+  "privacy_policies": ["https://www.logos.com/privacy"]
+}
