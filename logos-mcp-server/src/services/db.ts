@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { openReadOnly, type SqliteDb } from "./sqlite.js";
 import { existsSync } from "fs";
 
 /**
@@ -8,11 +8,11 @@ import { existsSync } from "fs";
  * @returns A read-only database handle; the caller must close it.
  * @throws Error when the file is missing, so callers can say which store is absent. Never creates or writes a file.
  */
-export function openDb(path: string): Database.Database {
+export function openDb(path: string): SqliteDb {
   if (!existsSync(path)) {
     throw new Error(`Database not found: ${path}`);
   }
-  return new Database(path, { readonly: true, fileMustExist: true });
+  return openReadOnly(path);
 }
 
 /**
@@ -33,7 +33,7 @@ export function escapeLike(s: string): string {
  * @param table - Table name to look for.
  * @returns True when the table exists.
  */
-export function hasTable(db: Database.Database, table: string): boolean {
+export function hasTable(db: SqliteDb, table: string): boolean {
   const row = db
     .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
     .get(table);

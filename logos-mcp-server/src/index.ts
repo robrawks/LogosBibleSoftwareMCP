@@ -4,7 +4,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { existsSync } from "fs";
-import Database from "better-sqlite3";
 import {
   SERVER_NAME,
   SERVER_VERSION,
@@ -58,7 +57,10 @@ import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-c
 import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend } from "./services/study-data.js";
 import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
 import { withUiLock } from "./utils/ui-lock.js";
+import { openDb } from "./services/db.js";
+import { sqliteEngine } from "./services/sqlite.js";
 import { getSermons, getSermon } from "./services/documents-reader.js";
+import { SOCRATIC_PROMPT_NAME, SOCRATIC_TOOL_NAME, socraticStudyText } from "./prompts/socratic.js";
 import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
 
 function text(s: string) {
@@ -1045,21 +1047,21 @@ async function main() {
         lines.push(`- **${name}**: ${icon}  \`${path}\``);
       }
 
-      // existsSync alone can't catch an unloadable SQLite driver (e.g. a
-      // better-sqlite3 ABI mismatch after a Node upgrade) — actually open one.
+      // existsSync alone can't catch an unloadable SQLite engine: actually
+      // open a database, and say which engine and Node runtime did it.
       lines.push("");
       lines.push("### SQLite engine\n");
       const openable = Object.values(DB_PATHS).find((p) => existsSync(p));
       if (openable) {
         try {
-          const db = new Database(openable, { readonly: true, fileMustExist: true });
+          const db = openDb(openable);
           db.prepare("SELECT 1").get();
           db.close();
-          lines.push("Opened a database successfully: OK");
+          lines.push(`Opened a database successfully: OK (engine: ${sqliteEngine()}, Node ${process.version})`);
         } catch (e) {
           const msg = e instanceof Error ? e.message.split("\n")[0] : String(e);
           lines.push(`Cannot open databases: ${msg}`);
-          lines.push("(If this mentions ABI/NODE_MODULE_VERSION, run: npm rebuild better-sqlite3)");
+          lines.push(`(Node ${process.version}. Node 22.13 or later has SQLite built in; on older versions run: npm rebuild better-sqlite3)`);
         }
       } else {
         lines.push("Skipped (no database files found).");
@@ -1209,6 +1211,31 @@ async function main() {
       });
       return text(`Found ${resources.length} resources covering ${passage}:\n\n${lines.join("\n\n")}\n\nOpen one at the passage with open_resource (resource_id, reference).`);
     }
+  );
+
+  // ── 33. start_socratic_bible_study ────────────────────────────────────────
+  const studyPassage = z.string().optional()
+    .describe("Passage or topic the user wants to study, if they named one (e.g., 'Psalm 23', 'grace')");
+  server.tool(
+    SOCRATIC_TOOL_NAME,
+    "Get the method for leading a Socratic Bible study: a guided study in which you help the user work through a passage or topic by asking questions (observation, interpretation, correlation, application) rather than lecturing. Call this first when the user asks to be led or guided through a passage, asks for a Socratic or question-led Bible study, or wants to study a passage together; then follow the returned method for the rest of the conversation. Returns instructions as text; no side effects.",
+    { passage: studyPassage },
+    async ({ passage }) => text(socraticStudyText(passage))
+  );
+
+  // The same method as a prompt, for clients that list prompts. It takes no
+  // arguments: with an optional one, the SDK rejects a request that leaves
+  // `arguments` out altogether ("Invalid arguments ... Required"), and the
+  // study opens by asking what to study anyway.
+  server.registerPrompt(
+    SOCRATIC_PROMPT_NAME,
+    {
+      title: "Socratic Bible Study",
+      description: "Be led through a passage or topic with questions: observation, interpretation, correlation, application.",
+    },
+    () => ({
+      messages: [{ role: "user" as const, content: { type: "text" as const, text: socraticStudyText() } }],
+    })
   );
 
   // ── Start server ─────────────────────────────────────────────────────────

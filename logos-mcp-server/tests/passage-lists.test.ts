@@ -81,7 +81,8 @@ describe("getPassageLists without PassageList.db", () => {
 describe("getPassageLists when the table check throws", () => {
   let dirs: FixtureDirs;
   let studyData: StudyData;
-  const opened: import("better-sqlite3").Database[] = [];
+  let opened = 0;
+  let closed = 0;
 
   beforeAll(async () => {
     dirs = makeFixtureDirs();
@@ -94,7 +95,12 @@ describe("getPassageLists when the table check throws", () => {
         ...real,
         openDb: (path: string) => {
           const db = real.openDb(path);
-          opened.push(db);
+          opened++;
+          const close = db.close.bind(db);
+          db.close = () => {
+            closed++;
+            close();
+          };
           return db;
         },
         hasTable: () => {
@@ -111,7 +117,7 @@ describe("getPassageLists when the table check throws", () => {
 
   it("returns null and closes the handle", () => {
     expect(studyData.getPassageLists()).toBeNull();
-    expect(opened).toHaveLength(1);
-    expect(opened[0].open).toBe(false);
+    expect(opened).toBe(1);
+    expect(closed).toBe(1);
   });
 });
