@@ -3,6 +3,12 @@ import { expandRange, parseReference } from "./reference-parser.js";
 import { toBibliaRef } from "./reference-parser.js";
 import type { BibleTextResult, BibleSearchResult, BibleSearchHit, ScanResult, CompareResult, BibleInfo } from "../types.js";
 
+// Statuses Biblia answers with when it turns a request away: 403 for a burst
+// of calls or a bad key (the same page for both), 429 for too many requests.
+const REFUSED_STATUSES = new Set([403, 429]);
+const RETRY_DELAY_MS = Number(process.env.LOGOS_BIBLIA_RETRY_MS ?? 800);
+let retryRefused = true;
+
 async function bibliaFetch(path: string, params: Record<string, string>): Promise<unknown> {
   if (!BIBLIA_API_KEY) {
     throw new Error("BIBLIA_API_KEY is not set. Get a free key at https://bibliaapi.com");
@@ -14,8 +20,23 @@ async function bibliaFetch(path: string, params: Record<string, string>): Promis
     url.searchParams.set(k, v);
   }
 
-  const res = await fetch(url.toString());
+  let res = await fetch(url.toString());
+  // Several requests sent at the same moment can draw a 403 (or 429) that the
+  // same request passes a second later. One retry after a short pause covers
+  // that. A wrong key is refused with 403 as well, so once a retry has failed
+  // too, later calls skip it until some request succeeds again.
+  if (REFUSED_STATUSES.has(res.status) && retryRefused) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    res = await fetch(url.toString());
+    if (REFUSED_STATUSES.has(res.status)) retryRefused = false;
+  }
+  if (res.ok) retryRefused = true;
   if (!res.ok) {
+    if (REFUSED_STATUSES.has(res.status)) {
+      throw new Error(
+        `Biblia refused the request (${res.status}). The API key may be wrong, or too many requests were sent at once; if the key is right, try again in a moment.`
+      );
+    }
     const body = await res.text().catch(() => "");
     // Error bodies can be full HTML blobs — keep the message digestible.
     const snippet = body.length > 200 ? `${body.slice(0, 200)}…` : body;

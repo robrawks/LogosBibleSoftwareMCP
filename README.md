@@ -156,7 +156,7 @@ Tools for accessing your notes, highlights, favorites, reading plans and history
 | `get_reading_progress` | Shows your reading plans: sessions read, next reading, days behind schedule |
 | `get_resource_reading_progress` | Shows how far you've read in each book (percent, last read) |
 | `get_reading_history` | Lists what you've opened in Logos recently, newest first |
-| `get_passage_lists` | Lists your saved passage lists and their passages |
+| `get_passage_lists` | Lists your saved passage lists: an index with each list's size and first passages, or one list in full by `title` |
 | `get_sermons` | Lists your Sermon Builder sermons, with optional text search |
 | `get_sermon` | Returns one sermon as Markdown, outline preserved |
 

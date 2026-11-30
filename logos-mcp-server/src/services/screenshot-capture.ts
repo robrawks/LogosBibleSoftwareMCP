@@ -167,9 +167,19 @@ public class LogosMcpWin32 {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 }
 "@
+# On a scaled display (125%, 200%...) Windows reports window sizes to a
+# program that has not declared itself DPI-aware in scaled-down units, while
+# PrintWindow draws real pixels: at 200% the bitmap was a quarter of the
+# window and held only its top-left corner. Per-monitor awareness (-4) first,
+# for setups whose monitors differ; the older system-wide call otherwise.
+$dpiAware = $false
+try { $dpiAware = [LogosMcpWin32]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch { }
+if (-not $dpiAware) { try { [void][LogosMcpWin32]::SetProcessDPIAware() } catch { } }
 $proc = Get-Process -Name Logos, Verbum -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } |
   Select-Object -First 1
@@ -190,7 +200,14 @@ $g.Dispose()
 if (-not $ok) { $bmp.Dispose(); Write-Error "PrintWindow failed"; exit 1 }
 if ($MaxWidth -gt 0 -and $bmp.Width -gt $MaxWidth) {
   $newH = [int][math]::Round($bmp.Height * ($MaxWidth / $bmp.Width))
-  $scaled = New-Object System.Drawing.Bitmap($bmp, $MaxWidth, $newH)
+  # Bicubic resampling keeps small text readable when a high-resolution
+  # capture is reduced.
+  $scaled = New-Object System.Drawing.Bitmap($MaxWidth, $newH)
+  $sg = [System.Drawing.Graphics]::FromImage($scaled)
+  $sg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $sg.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $sg.DrawImage($bmp, 0, 0, $MaxWidth, $newH)
+  $sg.Dispose()
   $bmp.Dispose()
   $bmp = $scaled
 }
