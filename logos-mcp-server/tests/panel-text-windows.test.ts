@@ -5,6 +5,7 @@ import {
   paneOfTab,
   tabShowsResource,
   joinScreens,
+  markPartialStart,
   windowsReadHeader,
   readCautions,
   openedPanes,
@@ -112,13 +113,54 @@ describe("joinScreens", () => {
   const second = "using images to represent larger realities. Here, the woman symbolizes the people of God and the dragon signifies Satan.";
 
   it("drops what the next screen repeats", () => {
-    expect(joinScreens([first, second])).toBe(
-      "12:1. And a great sign appeared in heaven. A sign is communication in symbolic form, using images to represent larger realities.\nHere, the woman symbolizes the people of God and the dragon signifies Satan."
+    expect(joinScreens([first, second])).toEqual({
+      text: "12:1. And a great sign appeared in heaven. A sign is communication in symbolic form, using images to represent larger realities. Here, the woman symbolizes the people of God and the dragon signifies Satan.",
+      gaps: [],
+    });
+  });
+
+  it("keeps screens that do not overlap, reports them, and skips empty ones", () => {
+    expect(joinScreens(["First screen of text.", "", "Second screen of text."])).toEqual({
+      text: "First screen of text.\n\nSecond screen of text.",
+      gaps: [3],
+    });
+  });
+});
+
+describe("joinScreens at awkward cuts", () => {
+  it("adds no line break where the next screen continues mid-sentence", () => {
+    const a = "the visions of the Seer are the waters out of which the great historical movements of the age emerge";
+    const b = "waters out of which the great historical movements of the age emerge, and the Beast is one of them.";
+    expect(joinScreens([a, b]).text).toBe(
+      "the visions of the Seer are the waters out of which the great historical movements of the age emerge, and the Beast is one of them."
     );
   });
 
-  it("keeps screens that do not overlap, and skips empty ones", () => {
-    expect(joinScreens(["First screen of text.", "", "Second screen of text."])).toBe("First screen of text.\n\nSecond screen of text.");
+  it("keeps a word whole when the cut falls inside it", () => {
+    const a = "Whatever its origin, the Beast is in all probability t";
+    const b = "Beast is in all probability the Empire, viewed as the persecuting power of the age.";
+    expect(joinScreens([a, b], 20).text).toBe("Whatever its origin, the Beast is in all probability the Empire, viewed as the persecuting power of the age.");
+  });
+
+  it("keeps the line breaks the panel itself has after the overlap", () => {
+    const a = "12 And a great sign appeared in heaven: a woman clothed with the sun.\n13 And the dragon";
+    const b = "a woman clothed with the sun.\n13 And the dragon stood before the woman.\n14 But the woman was given wings.";
+    expect(joinScreens([a, b]).text).toBe(
+      "12 And a great sign appeared in heaven: a woman clothed with the sun.\n13 And the dragon stood before the woman.\n14 But the woman was given wings."
+    );
+  });
+});
+
+describe("markPartialStart", () => {
+  it("marks text that starts with a lower-case letter", () => {
+    expect(markPartialStart("doms of the Diadochi")).toBe("…doms of the Diadochi");
+    expect(markPartialStart("ἐκ φυλῆς Ἀσὴρ")).toBe("…ἐκ φυλῆς Ἀσὴρ");
+  });
+
+  it("leaves headings, verse numbers and capitals alone", () => {
+    expect(markPartialStart("The Woman and the Dragon")).toBe("The Woman and the Dragon");
+    expect(markPartialStart("12:1. And a great sign")).toBe("12:1. And a great sign");
+    expect(markPartialStart("Ἐν ἀρχῇ")).toBe("Ἐν ἀρχῇ");
   });
 });
 

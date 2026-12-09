@@ -23,7 +23,7 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { decodeHelperLines, encodePowerShellCommand } from "./screenshot-capture.js";
-import { mergeOverlap, type PanelSelector } from "./panel-text.js";
+import type { PanelSelector } from "./panel-text.js";
 import { RESTORE_FOCUS } from "../config.js";
 
 const execFileAsync = promisify(execFile);
@@ -337,9 +337,59 @@ export function frontmostPanes(panes: WindowsPane[]): WindowsPane[] {
   return panes.filter((p) => (p.z ?? Number.MAX_SAFE_INTEGER) === front);
 }
 
-/** Joins screens read one after another, dropping what each repeats of the one before. */
-export function joinScreens(texts: string[]): string {
-  return texts.map((t) => t.trim()).filter(Boolean).reduce((acc, t) => mergeOverlap(acc, t), "");
+/**
+ * Joins screens read one after another, dropping what each repeats of the one
+ * before. A screen's text runs a little past the bottom of the panel, so the
+ * next screen starts inside it; the remainder is appended exactly as the
+ * panel gives it, with no separator, since the cut can fall mid-sentence or
+ * even mid-word. Screens that share no text are joined with a blank line and
+ * reported, because text between them may be missing.
+ *
+ * @param texts - The screens in order.
+ * @param minOverlap - Shortest overlap accepted, in characters.
+ * @returns The joined text, and the 1-based numbers of screens that did not
+ *   overlap the one before.
+ */
+export function joinScreens(texts: string[], minOverlap = 40): { text: string; gaps: number[] } {
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+  let acc = "";
+  const gaps: number[] = [];
+  texts.forEach((raw, n) => {
+    const next = raw.trim();
+    if (!next) return;
+    if (!acc) {
+      acc = next;
+      return;
+    }
+    const a = norm(acc);
+    const b = norm(next);
+    for (let len = Math.min(a.length, b.length); len >= minOverlap; len--) {
+      if (a.endsWith(b.slice(0, len))) {
+        // Map the overlap's end onto \`next\` by counting non-space characters.
+        let nonSpace = b.slice(0, len).replace(/ /g, "").length;
+        let i = 0;
+        while (i < next.length && nonSpace > 0) {
+          if (!/\s/.test(next[i])) nonSpace--;
+          i++;
+        }
+        acc = acc.trimEnd() + next.slice(i).trimEnd();
+        return;
+      }
+    }
+    gaps.push(n + 1);
+    acc = `${acc}\n\n${next}`;
+  });
+  return { text: acc, gaps };
+}
+
+/**
+ * Marks text that starts inside a sentence or word. The panel's text begins
+ * at its top visible line, which can hold the second half of a word broken
+ * across lines ("doms" of "king-doms"); a leading ellipsis shows that
+ * something comes before, rather than guessing at the cut.
+ */
+export function markPartialStart(text: string): string {
+  return /^\p{Ll}/u.test(text) ? `…${text}` : text;
 }
 
 // ─── Reading ────────────────────────────────────────────────────────────────
@@ -387,8 +437,13 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
     }
   }
   const others = orderPanes(panes).filter((p) => !(p.hwnd === pane.hwnd && p.index === pane.index));
+  const joined = joinScreens(texts);
+  if (joined.gaps.length > 0) {
+    const which = joined.gaps.map((g) => `${g - 1} and ${g}`).join(", ");
+    note = [note, `Screens ${which} did not overlap, so some text between them may be missing.`].filter(Boolean).join(" ");
+  }
   return {
-    text: joinScreens(texts),
+    text: markPartialStart(joined.text),
     pane,
     position: paneOfTab(panes, pane),
     pages: texts.length,
