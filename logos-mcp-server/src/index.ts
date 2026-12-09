@@ -66,6 +66,7 @@ import {
   openedPanes,
   frontmostPanes,
   lastOpenedLine,
+  replacedNote,
   chooseWindowsPane,
   readWindowsPane,
   tabShowsResource,
@@ -923,6 +924,8 @@ async function main() {
             const pane = chooseWindowsPane(candidates, panel as PanelSelector | undefined) as WindowsPane;
             const result = await readWindowsPane(panes, pane, pages ?? 3);
             const cautions = readCautions(confirmation.status, tabs, resource, changed.length > 0);
+            const replaced = replacedNote(panesBefore, pane);
+            if (replaced) cautions.unshift(replaced);
             if (changed.length === 0 && showing.length > 1) {
               cautions.push(`Caution: ${showing.length} panels show this book and the link changed none of them, so this is the one in the frontmost Logos window and may not be at the requested place.`);
             }

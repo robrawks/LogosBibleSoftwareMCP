@@ -7,6 +7,8 @@ import {
   joinScreens,
   markPartialStart,
   locationLine,
+  sectionLine,
+  replacedNote,
   windowsReadHeader,
   readCautions,
   openedPanes,
@@ -294,5 +296,36 @@ describe("locationLine", () => {
   it("is empty when Logos exposed no location", () => {
     expect(locationLine(null, "Revelation 13:3")).toBe("");
     expect(locationLine(undefined, undefined)).toBe("");
+  });
+});
+
+describe("sectionLine", () => {
+  it("names the part of the book from the locator bar", () => {
+    expect(sectionLine("G › Galatia › I. Galatia Proper", null)).toBe("Section: G › Galatia › I. Galatia Proper");
+    expect(sectionLine("ΑΠΟΚΑΛΥΨΙΣ ΙΩΑΝΝΟΥ › Chapter 13", "ΑΠΟΚΑΛΥΨΙΣ ΙΩΑΝΝΟΥ › Chapter 13")).toBe("Section: ΑΠΟΚΑΛΥΨΙΣ ΙΩΑΝΝΟΥ › Chapter 13");
+  });
+
+  it("gives both ends when paging crossed into another part", () => {
+    expect(sectionLine("G › Galatia › I. Galatia Proper", "G › Galatia › II. The Province")).toBe(
+      "Section: G › Galatia › I. Galatia Proper to G › Galatia › II. The Province"
+    );
+  });
+
+  it("is empty when the locator bar is hidden", () => {
+    expect(sectionLine(null, null)).toBe("");
+  });
+});
+
+describe("replacedNote", () => {
+  const swete = pane({ hwnd: "100", index: 0, tab: "The Apocalypse of St. John" });
+  const koester = pane({ hwnd: "100", index: 0, tab: "Revelation: A New Translation with Introduction and Commentary" });
+
+  it("says which book the new one replaced in the same panel", () => {
+    expect(replacedNote([swete], koester)).toBe('Logos opened it in the panel that showed "The Apocalypse of St. John", which it replaced.');
+  });
+
+  it("is empty when the panel showed the same book, or is new", () => {
+    expect(replacedNote([koester], koester)).toBe("");
+    expect(replacedNote([], koester)).toBe("");
   });
 });

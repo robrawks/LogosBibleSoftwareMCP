@@ -48,6 +48,8 @@ export interface WindowsPane {
   text: string;
   /** The reference at the top of the panel, from its tab's navigation box ("Revelation 12:13"), when Logos exposes it. */
   location?: string | null;
+  /** Where the panel is in the book's outline, from its locator bar ("G › Galatia › I. Galatia Proper"), when shown. */
+  section?: string | null;
 }
 
 /** Wait after each Page Down before reading the panel again. */
@@ -124,6 +126,21 @@ function Get-TabLocations($hwnd) {
   }
   $locations
 }
+# The locator bar above a book shows where the panel is in the book's outline,
+# e.g. "G", "Galatia", "I. Galatia Proper" in a dictionary: list items next to
+# its "Close Locator Pane" button. Returns tab name -> "G › Galatia › …".
+$locatorCondition = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "Close Locator Pane")
+$itemCondition = New-Object System.Windows.Automation.PropertyCondition($AE::ClassNameProperty, "ListBoxItem")
+function Get-TabSections($hwnd) {
+  $sections = @{}
+  foreach ($button in $AE::FromHandle($hwnd).FindAll([System.Windows.Automation.TreeScope]::Descendants, $locatorCondition)) {
+    $bar = $walker.GetParent($button)
+    if ($bar -eq $null) { continue }
+    $names = @($bar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition) | ForEach-Object { $_.Current.Name.Trim() } | Where-Object { $_ })
+    if ($names.Count -gt 0) { $sections[(Get-TabName $button)] = ($names -join " › ") }
+  }
+  $sections
+}
 `;
 
 const PS_LIST = `${PS_COMMON}
@@ -143,12 +160,13 @@ if ($proc) {
     $title = $AE::FromHandle($h).Current.Name
     foreach ($t in $AE::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants, $tabCondition)) { $tabs += $t.Current.Name }
     $locations = Get-TabLocations $h
+    $sections = Get-TabSections $h
     $i = 0
     foreach ($doc in (Get-Documents $h)) {
       $r = $doc.Current.BoundingRectangle
       $rect = $null
       if (-not [double]::IsInfinity($r.Width) -and $r.Width -gt 0 -and $r.X -gt -30000) { $rect = @{ x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width; h = [int]$r.Height } }
-      $panes += @{ hwnd = [string][int64]$h; window = $title; isMain = ($h -eq $mainHwnd); z = $z; index = $i; tab = ($tabName = Get-TabName $doc); location = $locations[$tabName]; rect = $rect; text = (Get-PaneText $doc) }
+      $panes += @{ hwnd = [string][int64]$h; window = $title; isMain = ($h -eq $mainHwnd); z = $z; index = $i; tab = ($tabName = Get-TabName $doc); location = $locations[$tabName]; section = $sections[$tabName]; rect = $rect; text = (Get-PaneText $doc) }
       $i++
     }
     $z++
@@ -210,8 +228,10 @@ try {
   }
 }
 $endLocation = $null
+$endSection = $null
 try { $endLocation = (Get-TabLocations $hwnd)[$env:LOGOS_MCP_TAB] } catch { }
-Write-Result @{ texts = $texts; stoppedAtEnd = $stoppedAtEnd; error = $error1; endLocation = $endLocation }
+try { $endSection = (Get-TabSections $hwnd)[$env:LOGOS_MCP_TAB] } catch { }
+Write-Result @{ texts = $texts; stoppedAtEnd = $stoppedAtEnd; error = $error1; endLocation = $endLocation; endSection = $endSection }
 exit 0
 `;
 
@@ -310,6 +330,30 @@ export function chooseWindowsPane(panes: WindowsPane[], selector?: PanelSelector
 export function locationLine(start: string | null | undefined, end: string | null | undefined): string {
   if (!start) return "";
   return end && end !== start ? `Location: ${start} to ${end} (top of the first and last screens)` : `Location: ${start}`;
+}
+
+/**
+ * The line naming the part of the book the panel shows, from its locator bar
+ * (the article and its sections in a dictionary, the chapter in a commentary).
+ *
+ * @returns The line, or "" when the locator bar is hidden.
+ */
+export function sectionLine(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start) return "";
+  return end && end !== start ? `Section: ${start} to ${end}` : `Section: ${start}`;
+}
+
+/**
+ * The note for a book that Logos opened in a panel already showing another
+ * book: the earlier book is no longer on screen.
+ *
+ * @param before - All panes just before the link was sent.
+ * @param pane - The pane read.
+ * @returns The note, or "" when the panel showed no other book.
+ */
+export function replacedNote(before: WindowsPane[], pane: WindowsPane): string {
+  const was = before.find((b) => b.hwnd === pane.hwnd && b.index === pane.index);
+  return was && was.tab !== pane.tab ? `Logos opened it in the panel that showed "${was.tab}", which it replaced.` : "";
 }
 
 /**
@@ -450,6 +494,10 @@ export interface WindowsReadResult {
   startLocation: string | null;
   /** The same after paging; null when no paging was done or it is not exposed. */
   endLocation: string | null;
+  /** Where the panel is in the book's outline before reading, from its locator bar, when shown. */
+  startSection: string | null;
+  /** The same after paging. */
+  endSection: string | null;
   /** The other panes showing, for the reply. */
   others: WindowsPane[];
 }
@@ -464,6 +512,7 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
   let reachedEnd = false;
   let note = "";
   let endLocation: string | null = null;
+  let endSection: string | null = null;
   if (pages > 1) {
     const result = (await runScript(PS_PAGE, {
       LOGOS_MCP_HWND: pane.hwnd,
@@ -472,8 +521,9 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
       LOGOS_MCP_WAIT_MS: String(PAGE_WAIT_MS),
       LOGOS_MCP_RESTORE: RESTORE_FOCUS ? "1" : "0",
       LOGOS_MCP_TAB: pane.tab,
-    })) as { texts?: string[] | string; stoppedAtEnd?: boolean; error?: string; endLocation?: string | null };
+    })) as { texts?: string[] | string; stoppedAtEnd?: boolean; error?: string; endLocation?: string | null; endSection?: string | null };
     endLocation = result.endLocation ?? null;
+    endSection = result.endSection ?? null;
     texts = result.texts === undefined ? [] : Array.isArray(result.texts) ? result.texts : [result.texts];
     reachedEnd = result.stoppedAtEnd === true;
     if (result.error) {
@@ -500,6 +550,8 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
     note,
     startLocation: pane.location ?? null,
     endLocation,
+    startSection: pane.section ?? null,
+    endSection,
     others,
   };
 }
@@ -517,7 +569,7 @@ export function windowsReadHeader(result: WindowsReadResult, lead: string, extra
   const others = result.others.length
     ? `\nOther panels showing: ${result.others.map((p) => `"${p.tab}"${paneOfTabSuffix(result, p)}`).join("; ")}`
     : "";
-  const lines = [locationLine(result.startLocation, result.endLocation), ...extra].filter(Boolean);
+  const lines = [locationLine(result.startLocation, result.endLocation), sectionLine(result.startSection, result.endSection), ...extra].filter(Boolean);
   const more = lines.length ? `\n${lines.join("\n")}` : "";
   return `${lead} — ${result.pages} screen(s)${short}${note}\nPanel: "${result.pane.tab}"${where} in Logos window "${result.pane.window}"${more}${others}\n\n`;
 }
