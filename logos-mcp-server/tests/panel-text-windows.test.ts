@@ -7,6 +7,8 @@ import {
   joinScreens,
   windowsReadHeader,
   readCautions,
+  openedPanes,
+  frontmostPanes,
   type WindowsPane,
   type WindowsReadResult,
 } from "../src/services/panel-text-windows.js";
@@ -166,7 +168,54 @@ describe("readCautions", () => {
 
   it("warns when several open tabs carry the title", () => {
     expect(readCautions("confirmed", tabs, beale)).toEqual([
-      'Caution: 2 open tabs are titled like "The Book of Revelation", so this panel may be a different book with the same title.',
+      'Caution: 2 open tabs are titled like "The Book of Revelation" (the book may be open twice, or another book may share the title), so this panel may not be the requested one.',
     ]);
+  });
+});
+
+describe('openedPanes', () => {
+  const mainEsv = pane({ hwnd: '100', index: 0, text: 'The Woman and the Dragon 12 And a great sign' });
+  const floatEsv = pane({ hwnd: '200', isMain: false, index: 0, text: 'The Lamb and the 144,000 14 Then I looked' });
+
+  it('picks the pane the link opened in another window, not the one left at the old place', () => {
+    expect(openedPanes([mainEsv], [mainEsv, floatEsv])).toEqual([floatEsv]);
+  });
+
+  it('picks a pane whose text the link changed', () => {
+    const moved = { ...mainEsv, text: 'The Lamb and the 144,000' };
+    expect(openedPanes([mainEsv, floatEsv], [moved, floatEsv])).toEqual([moved]);
+  });
+
+  it('is empty when the link changed nothing', () => {
+    expect(openedPanes([mainEsv, floatEsv], [mainEsv, floatEsv])).toEqual([]);
+  });
+});
+
+describe('frontmostPanes', () => {
+  it('keeps the panes of the Logos window nearest the front', () => {
+    const back = pane({ hwnd: '100', z: 1 });
+    const front = pane({ hwnd: '200', isMain: false, z: 0 });
+    const front2 = pane({ hwnd: '200', isMain: false, index: 1, z: 0 });
+    expect(frontmostPanes([back, front, front2])).toEqual([front, front2]);
+  });
+
+  it('keeps everything when no order is known', () => {
+    expect(frontmostPanes([esv, na28])).toEqual([esv, na28]);
+  });
+});
+
+describe('windowsReadHeader across windows', () => {
+  it('names the window of another panel when it differs from the one read', () => {
+    const header = windowsReadHeader(
+      { text: '', pane: esv, position: '', pages: 1, requestedPages: 1, reachedEnd: false, note: '', others: [floating] },
+      'Read'
+    );
+    expect(header).toContain('Other panels showing: "The Book of Revelation" in "Bible Word Study"');
+  });
+});
+
+describe("readCautions when the link moved the panel read", () => {
+  it("drops the shared-title caution, since the link showed which panel holds the book", () => {
+    expect(readCautions("confirmed", ["The Book of Revelation", "The Book of Revelation"], { title: "The Book of Revelation" }, true)).toEqual([]);
   });
 });

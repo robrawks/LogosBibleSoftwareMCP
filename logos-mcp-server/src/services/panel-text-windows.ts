@@ -36,6 +36,8 @@ export interface WindowsPane {
   window: string;
   /** Whether that window is the process's main window. */
   isMain: boolean;
+  /** The window's place in front-to-back order among Logos windows (0 = frontmost). */
+  z?: number;
   /** Position of the panel's Document among the window's Documents. */
   index: number;
   /** Name of the tab the panel belongs to: the book's title, or for a parallel tab "Title | Abbr, Abbr". */
@@ -115,7 +117,14 @@ $panes = @()
 $tabs = @()
 $tabCondition = New-Object System.Windows.Automation.PropertyCondition($AE::ClassNameProperty, "TabItem")
 if ($proc) {
-  foreach ($h in [LogosMcpPanels]::TopWindows($proc.Id)) {
+  $windows = [LogosMcpPanels]::TopWindows($proc.Id)
+  # The main window's title is the product name and layout ("Verbum Max - ...");
+  # a floating window is titled after its tab. Process.MainWindowHandle can
+  # name a floating window, so it is only the fallback.
+  $mainHwnd = $proc.MainWindowHandle
+  foreach ($h in $windows) { if ($AE::FromHandle($h).Current.Name -match "^(Logos|Verbum)\\b") { $mainHwnd = $h; break } }
+  $z = 0
+  foreach ($h in $windows) {
     $title = $AE::FromHandle($h).Current.Name
     foreach ($t in $AE::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants, $tabCondition)) { $tabs += $t.Current.Name }
     $i = 0
@@ -123,9 +132,10 @@ if ($proc) {
       $r = $doc.Current.BoundingRectangle
       $rect = $null
       if (-not [double]::IsInfinity($r.Width) -and $r.Width -gt 0 -and $r.X -gt -30000) { $rect = @{ x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width; h = [int]$r.Height } }
-      $panes += @{ hwnd = [string][int64]$h; window = $title; isMain = ($h -eq $proc.MainWindowHandle); index = $i; tab = (Get-TabName $doc); rect = $rect; text = (Get-PaneText $doc) }
+      $panes += @{ hwnd = [string][int64]$h; window = $title; isMain = ($h -eq $mainHwnd); z = $z; index = $i; tab = (Get-TabName $doc); rect = $rect; text = (Get-PaneText $doc) }
       $i++
     }
+    $z++
   }
 }
 Write-Result @{ panes = $panes; tabs = $tabs }
@@ -212,27 +222,29 @@ export async function listWindowsPanels(): Promise<{ panes: WindowsPane[]; tabs:
 
 /**
  * Cautions for a read_resource_at result: when Logos did not confirm the
- * open (the panel may still show another place), and when more than one open
- * tab carries the book's title (the panel may be a different book with the
- * same title).
+ * open (the panel may still show another place), and, unless the link visibly
+ * moved the panel read, when more than one open tab carries the book's title
+ * (it may be open twice, or another book may share the title).
  *
  * @param status - The open confirmation's status.
  * @param tabs - Names of all open tabs.
  * @param resource - The requested book's titles.
+ * @param linkMovedPanel - Whether the panel read is one the link opened or moved.
  * @returns Caution lines; empty when there is nothing to warn about.
  */
 export function readCautions(
   status: string,
   tabs: string[],
-  resource: { title: string; abbreviatedTitle?: string | null }
+  resource: { title: string; abbreviatedTitle?: string | null },
+  linkMovedPanel = false
 ): string[] {
   const cautions: string[] = [];
   if (!["confirmed", "already_open", "seen_before"].includes(status)) {
     cautions.push("Caution: Logos did not confirm opening the resource at this place, so the panel may still show another place in it.");
   }
   const sameTitle = tabs.filter((t) => tabShowsResource(t, resource)).length;
-  if (sameTitle > 1) {
-    cautions.push(`Caution: ${sameTitle} open tabs are titled like "${resource.title}", so this panel may be a different book with the same title.`);
+  if (sameTitle > 1 && !linkMovedPanel) {
+    cautions.push(`Caution: ${sameTitle} open tabs are titled like "${resource.title}" (the book may be open twice, or another book may share the title), so this panel may not be the requested one.`);
   }
   return cautions;
 }
@@ -295,6 +307,34 @@ export function tabShowsResource(tab: string, resource: { title: string; abbrevi
   const others = rest.split(", ").map(norm);
   const abbr = resource.abbreviatedTitle ? norm(resource.abbreviatedTitle) : "";
   return others.includes(title) || (abbr !== "" && others.includes(abbr));
+}
+
+/**
+ * Of the panes showing a book after a link was sent, those the link changed:
+ * panes that were not there before, or whose text is different. Logos may
+ * open a book in another window or tab group that also holds it, leaving the
+ * one that was showing it untouched, so a title match alone can pick a pane
+ * still at the old place.
+ *
+ * @param before - All panes just before the link was sent.
+ * @param showing - Panes showing the book now.
+ * @returns The panes the link opened or moved; empty when none changed.
+ */
+export function openedPanes(before: WindowsPane[], showing: WindowsPane[]): WindowsPane[] {
+  return showing.filter((p) => {
+    const was = before.find((b) => b.hwnd === p.hwnd && b.index === p.index && b.tab === p.tab);
+    return !was || was.text !== p.text;
+  });
+}
+
+/**
+ * Of several panes showing a book that a link left unchanged (it was already
+ * at that place), those in the Logos window nearest the front: Logos brings
+ * the window it navigates forward, so that one most likely holds the place.
+ */
+export function frontmostPanes(panes: WindowsPane[]): WindowsPane[] {
+  const front = Math.min(...panes.map((p) => p.z ?? Number.MAX_SAFE_INTEGER));
+  return panes.filter((p) => (p.z ?? Number.MAX_SAFE_INTEGER) === front);
 }
 
 /** Joins screens read one after another, dropping what each repeats of the one before. */
@@ -378,5 +418,6 @@ export function windowsReadHeader(result: WindowsReadResult, lead: string): stri
 function paneOfTabSuffix(result: WindowsReadResult, pane: WindowsPane): string {
   const all = [result.pane, ...result.others];
   const position = paneOfTab(all, pane);
-  return position ? ` (${position})` : "";
+  const where = pane.window !== result.pane.window ? ` in "${pane.window}"` : "";
+  return `${position ? ` (${position})` : ""}${where}`;
 }

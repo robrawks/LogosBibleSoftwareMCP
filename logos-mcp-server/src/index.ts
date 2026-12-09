@@ -63,6 +63,8 @@ import {
   listWindowsPanes,
   listWindowsPanels,
   readCautions,
+  openedPanes,
+  frontmostPanes,
   chooseWindowsPane,
   readWindowsPane,
   tabShowsResource,
@@ -886,28 +888,40 @@ async function main() {
           const read = await withUiLock(async () => {
             const target: HistoryTarget = { kind: "resource", resourceId: resource_id, reference };
             const before = snapshotHistory(target);
+            // The panels as they were, to tell which one the link opens or moves.
+            const panesBefore = (await listWindowsPanels()).panes;
             const opened = await launchLogosUrl(() => buildResourceUrl(resource_id, reference));
             if (!opened.success) throw new Error(`Failed to open resource: ${opened.error ?? "unknown error"}`);
             // Wait for Logos to record the visit (or to say it was already there),
-            // then for a panel whose tab names the book.
+            // then for a panel showing the book that the link opened or moved.
             const confirmation = await waitForHistoryVisit(target, before);
             const deadline = Date.now() + (wait_ms ?? 8000);
             let panes: WindowsPane[] = [];
             let tabs: string[] = [];
             let showing: WindowsPane[] = [];
+            let changed: WindowsPane[] = [];
             for (;;) {
               ({ panes, tabs } = await listWindowsPanels());
               showing = panes.filter((p) => tabShowsResource(p.tab, resource));
-              if (showing.length > 0 || Date.now() >= deadline) break;
+              changed = openedPanes(panesBefore, showing);
+              if (changed.length > 0) break;
+              // Already at that place: Logos changes nothing, so stop waiting.
+              if (showing.length > 0 && confirmation.status === "already_open") break;
+              if (Date.now() >= deadline) break;
               await new Promise((r) => setTimeout(r, 500));
             }
             if (showing.length === 0) {
               const open = panes.length ? ` Panels showing: ${panes.map((p) => `"${p.tab}"`).join("; ")}.` : "";
               throw new Error(`Logos did not show "${resource.title}" in a book panel, so nothing was read.${open}`);
             }
-            const pane = chooseWindowsPane(showing, panel as PanelSelector | undefined) as WindowsPane;
+            const candidates = changed.length > 0 ? changed : frontmostPanes(showing);
+            const pane = chooseWindowsPane(candidates, panel as PanelSelector | undefined) as WindowsPane;
             const result = await readWindowsPane(panes, pane, pages ?? 3);
-            return { result, cautions: readCautions(confirmation.status, tabs, resource) };
+            const cautions = readCautions(confirmation.status, tabs, resource, changed.length > 0);
+            if (changed.length === 0 && showing.length > 1) {
+              cautions.push(`Caution: ${showing.length} panels show this book and the link changed none of them, so this is the one in the frontmost Logos window and may not be at the requested place.`);
+            }
+            return { result, cautions };
           });
           const lead = `${resource.title} (${resource_id})${reference ? ` @ ${reference}` : ""}`;
           const cautions = read.cautions.length ? `${read.cautions.join("\n")}\n` : "";
