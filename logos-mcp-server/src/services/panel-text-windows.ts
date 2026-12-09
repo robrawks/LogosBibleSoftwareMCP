@@ -277,7 +277,9 @@ export function readCautions(
   linkMovedPanel = false
 ): string[] {
   const cautions: string[] = [];
-  if (!["confirmed", "already_open", "seen_before"].includes(status)) {
+  // A panel the link visibly opened or moved is better evidence than the
+  // history row, which Logos sometimes writes late or not at all.
+  if (!linkMovedPanel && !["confirmed", "already_open", "seen_before"].includes(status)) {
     cautions.push("Caution: Logos did not confirm opening the resource at this place, so the panel may still show another place in it.");
   }
   const sameTitle = tabs.filter((t) => tabShowsResource(t, resource)).length;

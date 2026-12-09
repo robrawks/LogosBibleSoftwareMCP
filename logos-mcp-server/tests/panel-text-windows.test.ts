@@ -329,3 +329,9 @@ describe("replacedNote", () => {
     expect(replacedNote([], koester)).toBe("");
   });
 });
+
+describe("readCautions when the link visibly opened the book", () => {
+  it("drops the unconfirmed caution too, since the panel change shows the open worked", () => {
+    expect(readCautions("unconfirmed", ["The Anchor Yale Bible Dictionary"], { title: "The Anchor Yale Bible Dictionary" }, true)).toEqual([]);
+  });
+});
