@@ -417,6 +417,26 @@ export function getResourceTitleInfo(resourceId: string): { title: string; abbre
   }
 }
 
+/**
+ * IDs of the resources with exactly this title. Several books can share a
+ * title ("Revelation"), so a tab name may match more than one.
+ *
+ * @param title - A full catalog title, as shown on a Logos tab.
+ * @returns The IDs; empty when none match or the catalog is unreadable.
+ */
+export function getResourceIdsByTitle(title: string): string[] {
+  try {
+    const db = openDb(DB_PATHS.catalog);
+    try {
+      return (db.prepare("SELECT ResourceId FROM Records WHERE Title = ? LIMIT 50").all(title) as Array<{ ResourceId: string }>).map((r) => r.ResourceId);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
 // Batched variant: one catalog open and one query for any number of ids.
 // Missing ids are simply absent from the map; failures yield an empty map.
 export function getResourceTitles(resourceIds: string[]): Map<string, string | null> {

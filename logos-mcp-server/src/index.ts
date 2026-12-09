@@ -55,9 +55,9 @@ import {
   getReadingProgress,
   getUserNotes,
 } from "./services/sqlite-reader.js";
-import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem, getResourceTitleInfo } from "./services/catalog-reader.js";
+import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem, getResourceTitleInfo, getResourceIdsByTitle } from "./services/catalog-reader.js";
 import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
-import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend, waitForHistoryVisit } from "./services/study-data.js";
+import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend, waitForHistoryVisit, lastVisitOfResources } from "./services/study-data.js";
 import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
 import {
   listWindowsPanes,
@@ -65,6 +65,7 @@ import {
   readCautions,
   openedPanes,
   frontmostPanes,
+  lastOpenedLine,
   chooseWindowsPane,
   readWindowsPane,
   tabShowsResource,
@@ -793,7 +794,10 @@ async function main() {
             if (!pane) throw new Error(NO_BOOK_PANEL);
             return readWindowsPane(panes, pane, pages ?? 1);
           });
-          return text(windowsReadHeader(read, "Read") + read.text);
+          // Where the panel's book was last opened, for a location the text alone may not give.
+          const title = read.pane.tab.split(" | ")[0];
+          const line = lastOpenedLine(lastVisitOfResources(getResourceIdsByTitle(title)));
+          return text(windowsReadHeader(read, "Read", line ? [line] : []) + read.text);
         }
         const result = await readPanelText(pages ?? 1, panel ?? "largest");
         const cite = Object.entries(result.citation).map(([k, v]) => `${k}: ${v}`).join(" · ");

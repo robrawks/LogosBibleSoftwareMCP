@@ -151,6 +151,22 @@ describe("joinScreens at awkward cuts", () => {
   });
 });
 
+describe("joinScreens at a heading", () => {
+  it("keeps the break before a heading that starts right after the overlap", () => {
+    const a = "17 Then the dragon became furious with the woman and went off to make war on the rest of her offspring.";
+    const b = "went off to make war on the rest of her offspring.\n\nThe First Beast\n13 And I saw a beast rising out of the sea.";
+    expect(joinScreens([a, b]).text).toBe(
+      "17 Then the dragon became furious with the woman and went off to make war on the rest of her offspring.\n\nThe First Beast\n13 And I saw a beast rising out of the sea."
+    );
+  });
+
+  it("keeps a heading that falls inside the overlap", () => {
+    const a = "on the rest of her offspring.\nThe First Beast\n13 And I saw a beast";
+    const b = "of her offspring.\nThe First Beast\n13 And I saw a beast rising out of the sea, with ten horns.";
+    expect(joinScreens([a, b], 20).text).toBe("on the rest of her offspring.\nThe First Beast\n13 And I saw a beast rising out of the sea, with ten horns.");
+  });
+});
+
 describe("markPartialStart", () => {
   it("marks text that starts with a lower-case letter", () => {
     expect(markPartialStart("doms of the Diadochi")).toBe("…doms of the Diadochi");

@@ -282,6 +282,17 @@ export function chooseWindowsPane(panes: WindowsPane[], selector?: PanelSelector
   return ordered.reduce((best, p) => (area(p) > area(best) ? p : best));
 }
 
+/**
+ * The line saying where a panel's book was last opened, from Logos's history.
+ *
+ * @param visit - The latest history visit for the book, if any.
+ * @returns The line, or null when there is no usable location.
+ */
+export function lastOpenedLine(visit: { subtitle: string | null; reference?: string | null } | null): string | null {
+  const place = visit?.subtitle || visit?.reference;
+  return place ? `Last opened at: ${place} (from Logos's history; the panel may have scrolled since)` : null;
+}
+
 /** "pane 2 of 3" when the pane's tab shows several books side by side, else "". */
 export function paneOfTab(panes: WindowsPane[], pane: WindowsPane): string {
   const same = orderPanes(panes).filter((p) => p.hwnd === pane.hwnd && p.tab === pane.tab);
@@ -455,7 +466,7 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
 }
 
 /** Header lines for a Windows read: what was read, from where, and what else is open. */
-export function windowsReadHeader(result: WindowsReadResult, lead: string): string {
+export function windowsReadHeader(result: WindowsReadResult, lead: string, extra: string[] = []): string {
   const where = result.position ? `, ${result.position}` : "";
   const short =
     result.pages < result.requestedPages
@@ -467,7 +478,8 @@ export function windowsReadHeader(result: WindowsReadResult, lead: string): stri
   const others = result.others.length
     ? `\nOther panels showing: ${result.others.map((p) => `"${p.tab}"${paneOfTabSuffix(result, p)}`).join("; ")}`
     : "";
-  return `${lead} — ${result.pages} screen(s)${short}${note}\nPanel: "${result.pane.tab}"${where} in Logos window "${result.pane.window}"${others}\n\n`;
+  const more = extra.length ? `\n${extra.join("\n")}` : "";
+  return `${lead} — ${result.pages} screen(s)${short}${note}\nPanel: "${result.pane.tab}"${where} in Logos window "${result.pane.window}"${more}${others}\n\n`;
 }
 
 function paneOfTabSuffix(result: WindowsReadResult, pane: WindowsPane): string {
