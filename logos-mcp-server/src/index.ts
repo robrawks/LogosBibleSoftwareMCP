@@ -61,6 +61,8 @@ import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPass
 import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
 import {
   listWindowsPanes,
+  listWindowsPanels,
+  readCautions,
   chooseWindowsPane,
   readWindowsPane,
   tabShowsResource,
@@ -888,12 +890,13 @@ async function main() {
             if (!opened.success) throw new Error(`Failed to open resource: ${opened.error ?? "unknown error"}`);
             // Wait for Logos to record the visit (or to say it was already there),
             // then for a panel whose tab names the book.
-            await waitForHistoryVisit(target, before);
+            const confirmation = await waitForHistoryVisit(target, before);
             const deadline = Date.now() + (wait_ms ?? 8000);
             let panes: WindowsPane[] = [];
+            let tabs: string[] = [];
             let showing: WindowsPane[] = [];
             for (;;) {
-              panes = await listWindowsPanes();
+              ({ panes, tabs } = await listWindowsPanels());
               showing = panes.filter((p) => tabShowsResource(p.tab, resource));
               if (showing.length > 0 || Date.now() >= deadline) break;
               await new Promise((r) => setTimeout(r, 500));
@@ -903,10 +906,12 @@ async function main() {
               throw new Error(`Logos did not show "${resource.title}" in a book panel, so nothing was read.${open}`);
             }
             const pane = chooseWindowsPane(showing, panel as PanelSelector | undefined) as WindowsPane;
-            return readWindowsPane(panes, pane, pages ?? 3);
+            const result = await readWindowsPane(panes, pane, pages ?? 3);
+            return { result, cautions: readCautions(confirmation.status, tabs, resource) };
           });
           const lead = `${resource.title} (${resource_id})${reference ? ` @ ${reference}` : ""}`;
-          return text(windowsReadHeader(read, lead) + read.text);
+          const cautions = read.cautions.length ? `${read.cautions.join("\n")}\n` : "";
+          return text(windowsReadHeader(read.result, lead) + cautions + read.result.text);
         } catch (e) {
           return err(e instanceof Error ? e.message : String(e));
         }

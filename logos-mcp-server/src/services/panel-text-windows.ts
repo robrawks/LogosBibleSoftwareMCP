@@ -112,9 +112,12 @@ function Get-TabName($doc) {
 const PS_LIST = `${PS_COMMON}
 $proc = Get-LogosProcess
 $panes = @()
+$tabs = @()
+$tabCondition = New-Object System.Windows.Automation.PropertyCondition($AE::ClassNameProperty, "TabItem")
 if ($proc) {
   foreach ($h in [LogosMcpPanels]::TopWindows($proc.Id)) {
     $title = $AE::FromHandle($h).Current.Name
+    foreach ($t in $AE::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants, $tabCondition)) { $tabs += $t.Current.Name }
     $i = 0
     foreach ($doc in (Get-Documents $h)) {
       $r = $doc.Current.BoundingRectangle
@@ -125,7 +128,7 @@ if ($proc) {
     }
   }
 }
-Write-Result @{ panes = $panes }
+Write-Result @{ panes = $panes; tabs = $tabs }
 exit 0
 `;
 
@@ -158,7 +161,12 @@ try {
     [void][LogosMcpPanels]::PostMessage($hwnd, 0x101, [IntPtr]0x22, [IntPtr]([int64]0xC1510001 - 0x100000000))
     Start-Sleep -Milliseconds $wait
     $text = Get-PaneText ((Get-Documents $hwnd)[$index])
-    if ($text -eq $texts[$texts.Count - 1]) { $stoppedAtEnd = $true; break }
+    if ($text -eq $texts[$texts.Count - 1]) {
+      # Unchanged: either the end of the article or a slow repaint. Look once more.
+      Start-Sleep -Milliseconds $wait
+      $text = Get-PaneText ((Get-Documents $hwnd)[$index])
+      if ($text -eq $texts[$texts.Count - 1]) { $stoppedAtEnd = $true; break }
+    }
     $texts += $text
   }
 } catch {
@@ -192,8 +200,41 @@ async function runScript(script: string, env: Record<string, string> = {}): Prom
 
 /** Every book panel in every Logos/Verbum window, in UI Automation order. */
 export async function listWindowsPanes(): Promise<WindowsPane[]> {
-  const result = (await runScript(PS_LIST)) as { panes?: WindowsPane[] | WindowsPane };
-  return result.panes === undefined ? [] : Array.isArray(result.panes) ? result.panes : [result.panes];
+  return (await listWindowsPanels()).panes;
+}
+
+/** The book panels, and the names of every open tab (selected or not) in every window. */
+export async function listWindowsPanels(): Promise<{ panes: WindowsPane[]; tabs: string[] }> {
+  const result = (await runScript(PS_LIST)) as { panes?: WindowsPane[] | WindowsPane; tabs?: string[] | string };
+  const list = <T>(v: T[] | T | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
+  return { panes: list(result.panes), tabs: list(result.tabs) };
+}
+
+/**
+ * Cautions for a read_resource_at result: when Logos did not confirm the
+ * open (the panel may still show another place), and when more than one open
+ * tab carries the book's title (the panel may be a different book with the
+ * same title).
+ *
+ * @param status - The open confirmation's status.
+ * @param tabs - Names of all open tabs.
+ * @param resource - The requested book's titles.
+ * @returns Caution lines; empty when there is nothing to warn about.
+ */
+export function readCautions(
+  status: string,
+  tabs: string[],
+  resource: { title: string; abbreviatedTitle?: string | null }
+): string[] {
+  const cautions: string[] = [];
+  if (!["confirmed", "already_open", "seen_before"].includes(status)) {
+    cautions.push("Caution: Logos did not confirm opening the resource at this place, so the panel may still show another place in it.");
+  }
+  const sameTitle = tabs.filter((t) => tabShowsResource(t, resource)).length;
+  if (sameTitle > 1) {
+    cautions.push(`Caution: ${sameTitle} open tabs are titled like "${resource.title}", so this panel may be a different book with the same title.`);
+  }
+  return cautions;
 }
 
 // ─── Pure helpers (unit-tested) ─────────────────────────────────────────────

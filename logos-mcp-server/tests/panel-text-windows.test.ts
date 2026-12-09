@@ -6,6 +6,7 @@ import {
   tabShowsResource,
   joinScreens,
   windowsReadHeader,
+  readCautions,
   type WindowsPane,
   type WindowsReadResult,
 } from "../src/services/panel-text-windows.js";
@@ -146,5 +147,26 @@ describe("windowsReadHeader", () => {
   it("passes on why paging stopped", () => {
     const header = windowsReadHeader({ ...base, pages: 1, requestedPages: 2, note: "Only the first screen could be read: Logos is minimized, and paging needs its window restored.", others: [] }, "Read");
     expect(header).toContain("1 screen(s) (requested 2)\nOnly the first screen could be read");
+  });
+});
+
+describe("readCautions", () => {
+  const beale = { title: "The Book of Revelation", abbreviatedTitle: "NIGTC Re" };
+  const tabs = ["The Book of Revelation", "Revelation: A New Translation with Introduction and Commentary", "The Book of Revelation"];
+
+  it("is quiet when the open was confirmed and the title is unique", () => {
+    expect(readCautions("confirmed", ["The Book of Revelation", "Revelation"], beale)).toEqual([]);
+    expect(readCautions("already_open", ["The Book of Revelation"], beale)).toEqual([]);
+  });
+
+  it("warns when Logos did not confirm the open", () => {
+    expect(readCautions("unconfirmed", ["The Book of Revelation"], beale)[0]).toMatch(/did not confirm opening the resource at this place/);
+    expect(readCautions("unavailable", [], beale)).toHaveLength(1);
+  });
+
+  it("warns when several open tabs carry the title", () => {
+    expect(readCautions("confirmed", tabs, beale)).toEqual([
+      'Caution: 2 open tabs are titled like "The Book of Revelation", so this panel may be a different book with the same title.',
+    ]);
   });
 });
