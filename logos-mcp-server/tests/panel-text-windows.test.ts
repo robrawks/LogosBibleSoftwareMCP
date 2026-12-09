@@ -1,0 +1,150 @@
+import { describe, it, expect } from "vitest";
+import {
+  orderPanes,
+  chooseWindowsPane,
+  paneOfTab,
+  tabShowsResource,
+  joinScreens,
+  windowsReadHeader,
+  type WindowsPane,
+  type WindowsReadResult,
+} from "../src/services/panel-text-windows.js";
+
+// Shapes as UI Automation reported them on Verbum 55 (Windows 11, 2026-12-09).
+const PARALLEL = "English Standard Version | NA28, LHB, Logos LXX (Rahlfs)";
+function pane(over: Partial<WindowsPane>): WindowsPane {
+  return {
+    hwnd: "100",
+    window: "Verbum Max - Rev 14 Predominant Opinion",
+    isMain: true,
+    index: 0,
+    tab: PARALLEL,
+    rect: { x: 92, y: 273, w: 1350, h: 1427 },
+    text: "",
+    ...over,
+  };
+}
+const esv = pane({ index: 0, text: "12 And a great sign appeared in heaven" });
+const na28 = pane({ index: 1, rect: { x: 1487, y: 273, w: 1348, h: 1427 }, text: "12 Καὶ σημεῖον μέγα ὤφθη" });
+const floating = pane({ hwnd: "200", window: "Bible Word Study", isMain: false, index: 0, tab: "The Book of Revelation", rect: { x: 3000, y: 100, w: 900, h: 2000 } });
+const minimized = pane({ hwnd: "100", index: 2, tab: "Revelation", rect: null });
+
+describe("orderPanes", () => {
+  it("puts the main window first, then panes left to right", () => {
+    expect(orderPanes([floating, na28, esv]).map((p) => p.index + p.hwnd)).toEqual(["0100", "1100", "0200"]);
+  });
+
+  it("keeps panes of a minimized window, ordered by their position in the tree", () => {
+    expect(orderPanes([minimized, esv]).map((p) => p.index)).toEqual([0, 2]);
+  });
+});
+
+describe("chooseWindowsPane", () => {
+  const all = [floating, na28, esv];
+
+  it("defaults to the first pane in reading order", () => {
+    expect(chooseWindowsPane(all)).toBe(esv);
+  });
+
+  it("finds left and right among the main window's panes", () => {
+    expect(chooseWindowsPane(all, "left")).toBe(esv);
+    expect(chooseWindowsPane(all, "right")).toBe(na28);
+  });
+
+  it("finds the largest pane anywhere", () => {
+    expect(chooseWindowsPane(all, "largest")).toBe(esv);
+    expect(chooseWindowsPane([esv, pane({ hwnd: "200", isMain: false, rect: { x: 0, y: 0, w: 2000, h: 2000 } })], "largest")?.hwnd).toBe("200");
+  });
+
+  it("counts from 1 in reading order and clamps", () => {
+    expect(chooseWindowsPane(all, 2)).toBe(na28);
+    expect(chooseWindowsPane(all, 3)).toBe(floating);
+    expect(chooseWindowsPane(all, 9)).toBe(floating);
+    expect(chooseWindowsPane(all, 0)).toBe(esv);
+  });
+
+  it("returns null when nothing is open", () => {
+    expect(chooseWindowsPane([])).toBeNull();
+  });
+});
+
+describe("paneOfTab", () => {
+  it("numbers the panes of a parallel tab", () => {
+    expect(paneOfTab([na28, esv, floating], esv)).toBe("pane 1 of 2");
+    expect(paneOfTab([na28, esv, floating], na28)).toBe("pane 2 of 2");
+  });
+
+  it("is empty for a tab with one pane", () => {
+    expect(paneOfTab([na28, esv, floating], floating)).toBe("");
+  });
+});
+
+describe("tabShowsResource", () => {
+  const koester = { title: "Revelation: A New Translation with Introduction and Commentary", abbreviatedTitle: "AYB 38A" };
+
+  it("matches a single-book tab by its catalog title", () => {
+    expect(tabShowsResource("Revelation: A New Translation with Introduction and Commentary", koester)).toBe(true);
+    expect(tabShowsResource("revelation:  a new translation with introduction and commentary ", koester)).toBe(true);
+    expect(tabShowsResource("The Book of Revelation", koester)).toBe(false);
+  });
+
+  it("does not match a title that only starts the same way", () => {
+    expect(tabShowsResource("Revelation", koester)).toBe(false);
+    expect(tabShowsResource("Revelation", { title: "Revelation: A New Translation with Introduction and Commentary" })).toBe(false);
+  });
+
+  it("matches the main book of a parallel tab by title, and the others by abbreviation", () => {
+    expect(tabShowsResource(PARALLEL, { title: "English Standard Version", abbreviatedTitle: "ESV" })).toBe(true);
+    expect(tabShowsResource(PARALLEL, { title: "Nestle-Aland Greek New Testament, 28th Edition", abbreviatedTitle: "NA28" })).toBe(true);
+    expect(tabShowsResource(PARALLEL, { title: "The Lexham English Bible", abbreviatedTitle: "LEB" })).toBe(false);
+  });
+
+  it("treats typographic and straight apostrophes alike", () => {
+    expect(tabShowsResource("Priesthood and Temple in John's Apocalypse", { title: "Priesthood and Temple in John’s Apocalypse" })).toBe(true);
+  });
+});
+
+describe("joinScreens", () => {
+  const first = "12:1. And a great sign appeared in heaven. A sign is communication in symbolic form, using images to represent larger realities.";
+  const second = "using images to represent larger realities. Here, the woman symbolizes the people of God and the dragon signifies Satan.";
+
+  it("drops what the next screen repeats", () => {
+    expect(joinScreens([first, second])).toBe(
+      "12:1. And a great sign appeared in heaven. A sign is communication in symbolic form, using images to represent larger realities.\nHere, the woman symbolizes the people of God and the dragon signifies Satan."
+    );
+  });
+
+  it("keeps screens that do not overlap, and skips empty ones", () => {
+    expect(joinScreens(["First screen of text.", "", "Second screen of text."])).toBe("First screen of text.\n\nSecond screen of text.");
+  });
+});
+
+describe("windowsReadHeader", () => {
+  const base: WindowsReadResult = {
+    text: "",
+    pane: esv,
+    position: "pane 1 of 2",
+    pages: 3,
+    requestedPages: 3,
+    reachedEnd: false,
+    note: "",
+    others: [na28],
+  };
+
+  it("names the panel, its window and the other panels", () => {
+    expect(windowsReadHeader(base, "Read")).toBe(
+      `Read — 3 screen(s)\nPanel: "${PARALLEL}", pane 1 of 2 in Logos window "Verbum Max - Rev 14 Predominant Opinion"\nOther panels showing: "${PARALLEL}" (pane 2 of 2)\n\n`
+    );
+  });
+
+  it("says when the article ended before the requested screens", () => {
+    expect(windowsReadHeader({ ...base, pages: 2, requestedPages: 5, reachedEnd: true, others: [] }, "Read")).toContain(
+      "2 screen(s) (requested 5; the panel stopped scrolling, so this is the end of the article)"
+    );
+  });
+
+  it("passes on why paging stopped", () => {
+    const header = windowsReadHeader({ ...base, pages: 1, requestedPages: 2, note: "Only the first screen could be read: Logos is minimized, and paging needs its window restored.", others: [] }, "Read");
+    expect(header).toContain("1 screen(s) (requested 2)\nOnly the first screen could be read");
+  });
+});

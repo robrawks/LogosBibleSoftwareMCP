@@ -55,10 +55,18 @@ import {
   getReadingProgress,
   getUserNotes,
 } from "./services/sqlite-reader.js";
-import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem } from "./services/catalog-reader.js";
+import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem, getResourceTitleInfo } from "./services/catalog-reader.js";
 import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
-import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend } from "./services/study-data.js";
+import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend, waitForHistoryVisit } from "./services/study-data.js";
 import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
+import {
+  listWindowsPanes,
+  chooseWindowsPane,
+  readWindowsPane,
+  tabShowsResource,
+  windowsReadHeader,
+  type WindowsPane,
+} from "./services/panel-text-windows.js";
 import { withUiLock } from "./utils/ui-lock.js";
 import { getSermons, getSermon } from "./services/documents-reader.js";
 import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
@@ -66,6 +74,9 @@ import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget
 function text(s: string) {
   return { content: [{ type: "text" as const, text: s }] };
 }
+
+const NO_BOOK_PANEL =
+  "No book panel is open in Logos. Guides and searches have no text to read: open a book or Bible (open_resource, navigate_passage) first.";
 
 function err(s: string) {
   return { content: [{ type: "text" as const, text: s }], isError: true as const };
@@ -761,16 +772,25 @@ async function main() {
   // ── 25. read_panel_text ───────────────────────────────────────────────────
   server.tool(
     "read_panel_text",
-    "Read the TEXT of the resource panel currently open in Logos (commentary, lexicon, book, Bible). Works by drag-selecting the visible text, copying it and returning the clipboard, plus the citation Logos attaches (title, editor, publisher, year, pages). Returns real text, not an image — prefer this over capture_panel_screenshot when you need to quote or analyze content. Typical flow: open_resource (or navigate_passage) → read_panel_text. Use `pages` to scroll and read several screens in one call. macOS only; moves the mouse and takes focus for a few seconds; the Logos window must not be covered by other windows.",
+    "Read the TEXT of a book panel open in Logos (commentary, lexicon, book, Bible). Returns real text, not an image — prefer this over capture_panel_screenshot when you need to quote or analyze content. Typical flow: open_resource (or navigate_passage) → read_panel_text. Use `pages` to scroll and read several screens in one call. Guides and searches have no text to read. On Windows it reads the panel through the accessibility interface, with no mouse or clipboard, even while Logos is behind other windows or minimized; the reply names the book from the panel's tab and lists the other panels showing; reading more than one screen brings Logos forward for a moment to page, then hands focus back. On macOS it drag-selects the visible text, copies it and returns the clipboard plus the citation Logos attaches (title, editor, publisher, year, pages); it moves the mouse and takes focus for a few seconds, and the Logos window must not be covered by other windows.",
     {
       pages: z.number().int().min(1).max(20).optional().describe("How many screens to read, pressing Page Down between them (default: 1)"),
       wait_ms: z.number().int().min(0).max(15000).optional().describe("Milliseconds to wait before reading, e.g. after open_resource (default: 0)"),
-      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Which panel to read when several are open side by side: 'left', 'right', 'largest' (default) or a 1-based index from the left"),
+      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Which panel to read when several are open side by side: 'left', 'right', 'largest' or a 1-based index from the left (default: 'largest' on macOS; the first panel on Windows)"),
     },
     async ({ pages, wait_ms, panel }) => {
       if (!(await isLogosRunning())) return err("Logos is not running. Launch Logos first.");
       try {
         if (wait_ms) await new Promise((r) => setTimeout(r, wait_ms));
+        if (process.platform === "win32") {
+          const read = await withUiLock(async () => {
+            const panes = await listWindowsPanes();
+            const pane = chooseWindowsPane(panes, panel as PanelSelector | undefined);
+            if (!pane) throw new Error(NO_BOOK_PANEL);
+            return readWindowsPane(panes, pane, pages ?? 1);
+          });
+          return text(windowsReadHeader(read, "Read") + read.text);
+        }
         const result = await readPanelText(pages ?? 1, panel ?? "largest");
         const cite = Object.entries(result.citation).map(([k, v]) => `${k}: ${v}`).join(" · ");
         const short = result.pages < result.requestedPages ? ` (requested ${result.requestedPages}; the rest came back empty)` : "";
@@ -845,18 +865,52 @@ async function main() {
   // ── 30. read_resource_at ──────────────────────────────────────────────────
   server.tool(
     "read_resource_at",
-    "ONE-STEP READ: open a Logos resource (commentary, lexicon, book) at a Bible passage and return its TEXT. Combines open_resource + read_panel_text: dispatches the logosres: link, waits for Logos to render, then drag-selects and copies the panel screen by screen (overlaps removed) and returns the text with the citation Logos attaches. Get resource_id from get_library_catalog. Spanish or English references accepted ('1 Corintios 1:4', 'Romans 8'). macOS only; takes over mouse/keyboard for a few seconds and the Logos window must be visible.",
+    "ONE-STEP READ: open a Logos resource (commentary, lexicon, book) at a Bible passage and return its TEXT. Combines open_resource + read_panel_text, reading screen by screen with overlaps removed. Get resource_id from get_library_catalog. Spanish or English references accepted ('1 Corintios 1:4', 'Romans 8'). On Windows it waits until a panel's tab shows the requested book and reads that panel through the accessibility interface (no mouse or clipboard; Logos comes forward for a moment while paging); if no panel shows the book it says so instead of returning another book's text. On macOS it waits, then drag-selects and copies the panel (the largest unless `panel` says otherwise) and returns the text with the citation Logos attaches; it takes over mouse/keyboard for a few seconds and the Logos window must be visible.",
     {
       resource_id: z.string().describe("Logos resource ID (e.g. 'LLS:CMNTRBBLCDVNTST6')"),
       reference: z.string().optional().describe("Bible reference to open at, e.g. '1 Corintios 1:4-9'"),
       pages: z.number().int().min(1).max(20).optional().describe("Screens to read (default: 3)"),
-      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Panel to read if several are open (default: 'largest'). Logos opens the resource in its active panel."),
-      wait_ms: z.number().int().min(500).max(15000).optional().describe("Wait after opening before reading (default: 2500)"),
+      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Panel to read if several are open. macOS: default 'largest', which is not necessarily the panel Logos opened the resource in, so pass the panel when several are open. Windows: chooses among the panels showing the resource (default: the first)."),
+      wait_ms: z.number().int().min(500).max(15000).optional().describe("macOS: wait after opening before reading (default: 2500). Windows: the longest to wait for a panel to show the resource (default: 8000)."),
     },
     async ({ resource_id, reference, pages, panel, wait_ms }) => {
       const problem = resourceIdProblem(resource_id);
       if (problem) return err(problem);
       if (!(await isLogosRunning())) return err("Logos is not running. Launch Logos first.");
+      if (process.platform === "win32") {
+        const resource = getResourceTitleInfo(resource_id);
+        if (!resource) return err(`${resource_id} is not in the library catalog, so its panel cannot be recognised.`);
+        try {
+          const read = await withUiLock(async () => {
+            const target: HistoryTarget = { kind: "resource", resourceId: resource_id, reference };
+            const before = snapshotHistory(target);
+            const opened = await launchLogosUrl(() => buildResourceUrl(resource_id, reference));
+            if (!opened.success) throw new Error(`Failed to open resource: ${opened.error ?? "unknown error"}`);
+            // Wait for Logos to record the visit (or to say it was already there),
+            // then for a panel whose tab names the book.
+            await waitForHistoryVisit(target, before);
+            const deadline = Date.now() + (wait_ms ?? 8000);
+            let panes: WindowsPane[] = [];
+            let showing: WindowsPane[] = [];
+            for (;;) {
+              panes = await listWindowsPanes();
+              showing = panes.filter((p) => tabShowsResource(p.tab, resource));
+              if (showing.length > 0 || Date.now() >= deadline) break;
+              await new Promise((r) => setTimeout(r, 500));
+            }
+            if (showing.length === 0) {
+              const open = panes.length ? ` Panels showing: ${panes.map((p) => `"${p.tab}"`).join("; ")}.` : "";
+              throw new Error(`Logos did not show "${resource.title}" in a book panel, so nothing was read.${open}`);
+            }
+            const pane = chooseWindowsPane(showing, panel as PanelSelector | undefined) as WindowsPane;
+            return readWindowsPane(panes, pane, pages ?? 3);
+          });
+          const lead = `${resource.title} (${resource_id})${reference ? ` @ ${reference}` : ""}`;
+          return text(windowsReadHeader(read, lead) + read.text);
+        } catch (e) {
+          return err(e instanceof Error ? e.message : String(e));
+        }
+      }
       try {
         // One lock for the whole open → wait → read sequence so no other UI
         // tool can change the panel in between.

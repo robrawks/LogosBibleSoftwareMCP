@@ -395,6 +395,28 @@ export function getResourceTitle(resourceId: string): string | null {
   return getResourceTitles([resourceId]).get(resourceId) ?? null;
 }
 
+/**
+ * A resource's full and abbreviated titles, as Logos shows them on its tabs.
+ *
+ * @param resourceId - Resource ID such as "LLS:ANCHOR87REVKOE".
+ * @returns The titles, or null when the catalog is missing or lacks the ID.
+ */
+export function getResourceTitleInfo(resourceId: string): { title: string; abbreviatedTitle: string | null } | null {
+  try {
+    const db = openDb(DB_PATHS.catalog);
+    try {
+      const row = db
+        .prepare("SELECT Title, AbbreviatedTitle FROM Records WHERE ResourceId = ?")
+        .get(resourceId) as { Title: string | null; AbbreviatedTitle: string | null } | undefined;
+      return row?.Title ? { title: row.Title, abbreviatedTitle: row.AbbreviatedTitle ?? null } : null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 // Batched variant: one catalog open and one query for any number of ids.
 // Missing ids are simply absent from the map; failures yield an empty map.
 export function getResourceTitles(resourceIds: string[]): Map<string, string | null> {
