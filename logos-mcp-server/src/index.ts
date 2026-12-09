@@ -794,9 +794,10 @@ async function main() {
             if (!pane) throw new Error(NO_BOOK_PANEL);
             return readWindowsPane(panes, pane, pages ?? 1);
           });
-          // Where the panel's book was last opened, for a location the text alone may not give.
+          // When the panel's navigation box gave no location, say where its book
+          // was last opened, from Logos's history.
           const title = read.pane.tab.split(" | ")[0];
-          const line = lastOpenedLine(lastVisitOfResources(getResourceIdsByTitle(title)));
+          const line = read.startLocation ? null : lastOpenedLine(lastVisitOfResources(getResourceIdsByTitle(title)));
           return text(windowsReadHeader(read, "Read", line ? [line] : []) + read.text);
         }
         const result = await readPanelText(pages ?? 1, panel ?? "largest");

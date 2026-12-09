@@ -46,6 +46,8 @@ export interface WindowsPane {
   rect: { x: number; y: number; w: number; h: number } | null;
   /** The text the panel exposes: what is on screen, and a little beyond. */
   text: string;
+  /** The reference at the top of the panel, from its tab's navigation box ("Revelation 12:13"), when Logos exposes it. */
+  location?: string | null;
 }
 
 /** Wait after each Page Down before reading the panel again. */
@@ -103,11 +105,24 @@ function Get-PaneText($doc) {
 }
 function Get-TabName($doc) {
   $node = $walker.GetParent($doc)
-  for ($i = 0; $i -lt 12 -and $node -ne $null; $i++) {
+  for ($i = 0; $i -lt 40 -and $node -ne $null; $i++) {
     if ($node.Current.ClassName -eq "TabItem") { return $node.Current.Name }
     $node = $walker.GetParent($node)
   }
   ""
+}
+# Each book tab's toolbar has a "Navigation Box" showing the reference at the
+# top of the panel ("Revelation 12:13"), live as the panel scrolls; its text
+# is a static-text node inside the box. Returns tab name -> reference.
+$navCondition = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, "Navigation Box")
+$staticCondition = New-Object System.Windows.Automation.PropertyCondition($AE::ClassNameProperty, "CefAccessibilityNode:staticText")
+function Get-TabLocations($hwnd) {
+  $locations = @{}
+  foreach ($box in $AE::FromHandle($hwnd).FindAll([System.Windows.Automation.TreeScope]::Descendants, $navCondition)) {
+    $label = $box.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $staticCondition)
+    if ($label -and $label.Current.Name) { $locations[(Get-TabName $box)] = $label.Current.Name.Trim() }
+  }
+  $locations
 }
 `;
 
@@ -127,12 +142,13 @@ if ($proc) {
   foreach ($h in $windows) {
     $title = $AE::FromHandle($h).Current.Name
     foreach ($t in $AE::FromHandle($h).FindAll([System.Windows.Automation.TreeScope]::Descendants, $tabCondition)) { $tabs += $t.Current.Name }
+    $locations = Get-TabLocations $h
     $i = 0
     foreach ($doc in (Get-Documents $h)) {
       $r = $doc.Current.BoundingRectangle
       $rect = $null
       if (-not [double]::IsInfinity($r.Width) -and $r.Width -gt 0 -and $r.X -gt -30000) { $rect = @{ x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width; h = [int]$r.Height } }
-      $panes += @{ hwnd = [string][int64]$h; window = $title; isMain = ($h -eq $mainHwnd); z = $z; index = $i; tab = (Get-TabName $doc); rect = $rect; text = (Get-PaneText $doc) }
+      $panes += @{ hwnd = [string][int64]$h; window = $title; isMain = ($h -eq $mainHwnd); z = $z; index = $i; tab = ($tabName = Get-TabName $doc); location = $locations[$tabName]; rect = $rect; text = (Get-PaneText $doc) }
       $i++
     }
     $z++
@@ -193,7 +209,9 @@ try {
     }
   }
 }
-Write-Result @{ texts = $texts; stoppedAtEnd = $stoppedAtEnd; error = $error1 }
+$endLocation = $null
+try { $endLocation = (Get-TabLocations $hwnd)[$env:LOGOS_MCP_TAB] } catch { }
+Write-Result @{ texts = $texts; stoppedAtEnd = $stoppedAtEnd; error = $error1; endLocation = $endLocation }
 exit 0
 `;
 
@@ -280,6 +298,18 @@ export function chooseWindowsPane(panes: WindowsPane[], selector?: PanelSelector
   if (selector === "right") return pool[pool.length - 1];
   const area = (p: WindowsPane) => (p.rect ? p.rect.w * p.rect.h : 0);
   return ordered.reduce((best, p) => (area(p) > area(best) ? p : best));
+}
+
+/**
+ * The line saying where the panel is, from its navigation box: the reference
+ * at the top of the panel, and after paging the one at the top of the last
+ * screen read.
+ *
+ * @returns The line, or "" when Logos exposed no location.
+ */
+export function locationLine(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start) return "";
+  return end && end !== start ? `Location: ${start} to ${end} (top of the first and last screens)` : `Location: ${start}`;
 }
 
 /**
@@ -416,6 +446,10 @@ export interface WindowsReadResult {
   reachedEnd: boolean;
   /** Why fewer screens than requested were read, when it was not the end of the article. */
   note: string;
+  /** The reference at the top of the panel before reading, when Logos exposes it. */
+  startLocation: string | null;
+  /** The same after paging; null when no paging was done or it is not exposed. */
+  endLocation: string | null;
   /** The other panes showing, for the reply. */
   others: WindowsPane[];
 }
@@ -429,6 +463,7 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
   let texts = [pane.text];
   let reachedEnd = false;
   let note = "";
+  let endLocation: string | null = null;
   if (pages > 1) {
     const result = (await runScript(PS_PAGE, {
       LOGOS_MCP_HWND: pane.hwnd,
@@ -436,7 +471,9 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
       LOGOS_MCP_PAGES: String(pages),
       LOGOS_MCP_WAIT_MS: String(PAGE_WAIT_MS),
       LOGOS_MCP_RESTORE: RESTORE_FOCUS ? "1" : "0",
-    })) as { texts?: string[] | string; stoppedAtEnd?: boolean; error?: string };
+      LOGOS_MCP_TAB: pane.tab,
+    })) as { texts?: string[] | string; stoppedAtEnd?: boolean; error?: string; endLocation?: string | null };
+    endLocation = result.endLocation ?? null;
     texts = result.texts === undefined ? [] : Array.isArray(result.texts) ? result.texts : [result.texts];
     reachedEnd = result.stoppedAtEnd === true;
     if (result.error) {
@@ -461,6 +498,8 @@ export async function readWindowsPane(panes: WindowsPane[], pane: WindowsPane, p
     requestedPages: pages,
     reachedEnd,
     note,
+    startLocation: pane.location ?? null,
+    endLocation,
     others,
   };
 }
@@ -478,7 +517,8 @@ export function windowsReadHeader(result: WindowsReadResult, lead: string, extra
   const others = result.others.length
     ? `\nOther panels showing: ${result.others.map((p) => `"${p.tab}"${paneOfTabSuffix(result, p)}`).join("; ")}`
     : "";
-  const more = extra.length ? `\n${extra.join("\n")}` : "";
+  const lines = [locationLine(result.startLocation, result.endLocation), ...extra].filter(Boolean);
+  const more = lines.length ? `\n${lines.join("\n")}` : "";
   return `${lead} — ${result.pages} screen(s)${short}${note}\nPanel: "${result.pane.tab}"${where} in Logos window "${result.pane.window}"${more}${others}\n\n`;
 }
 

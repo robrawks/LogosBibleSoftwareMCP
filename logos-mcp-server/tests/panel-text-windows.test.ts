@@ -6,6 +6,7 @@ import {
   tabShowsResource,
   joinScreens,
   markPartialStart,
+  locationLine,
   windowsReadHeader,
   readCautions,
   openedPanes,
@@ -275,5 +276,23 @@ describe('windowsReadHeader across windows', () => {
 describe("readCautions when the link moved the panel read", () => {
   it("drops the shared-title caution, since the link showed which panel holds the book", () => {
     expect(readCautions("confirmed", ["The Book of Revelation", "The Book of Revelation"], { title: "The Book of Revelation" }, true)).toEqual([]);
+  });
+});
+
+describe("locationLine", () => {
+  it("gives the reference at the top of the panel", () => {
+    expect(locationLine("Revelation 12:13", null)).toBe("Location: Revelation 12:13");
+    expect(locationLine("Revelation 13:1", "Revelation 13:1")).toBe("Location: Revelation 13:1");
+  });
+
+  it("gives the range when paging moved the panel", () => {
+    expect(locationLine("Revelation 12:13", "Revelation 13:3")).toBe(
+      "Location: Revelation 12:13 to Revelation 13:3 (top of the first and last screens)"
+    );
+  });
+
+  it("is empty when Logos exposed no location", () => {
+    expect(locationLine(null, "Revelation 13:3")).toBe("");
+    expect(locationLine(undefined, undefined)).toBe("");
   });
 });
