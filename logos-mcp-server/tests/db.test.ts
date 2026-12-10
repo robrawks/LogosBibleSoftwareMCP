@@ -33,7 +33,9 @@ describe("db helpers", () => {
   it("opens databases read-only", () => {
     const db = openDb(path);
     try {
-      expect(() => db.exec("INSERT INTO Things (Name) VALUES ('x')")).toThrow(/readonly/i);
+      // RETURNING makes it a statement that yields rows, so the refusal comes
+      // from SQLite itself, whichever engine is in use.
+      expect(() => db.prepare("INSERT INTO Things (Name) VALUES ('x') RETURNING Name").all()).toThrow(/readonly/i);
     } finally {
       db.close();
     }

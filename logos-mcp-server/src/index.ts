@@ -4,7 +4,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { existsSync } from "fs";
-import Database from "better-sqlite3";
 import {
   SERVER_NAME,
   SERVER_VERSION,
@@ -60,6 +59,8 @@ import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-c
 import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend } from "./services/study-data.js";
 import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
 import { withUiLock } from "./utils/ui-lock.js";
+import { openDb } from "./services/db.js";
+import { sqliteEngine } from "./services/sqlite.js";
 import { getSermons, getSermon } from "./services/documents-reader.js";
 import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
 
@@ -1048,21 +1049,21 @@ async function main() {
         lines.push(`- **${name}**: ${icon}  \`${path}\``);
       }
 
-      // existsSync alone can't catch an unloadable SQLite driver (e.g. a
-      // better-sqlite3 ABI mismatch after a Node upgrade) — actually open one.
+      // existsSync alone can't catch an unloadable SQLite engine: actually
+      // open a database, and say which engine and Node runtime did it.
       lines.push("");
       lines.push("### SQLite engine\n");
       const openable = Object.values(DB_PATHS).find((p) => existsSync(p));
       if (openable) {
         try {
-          const db = new Database(openable, { readonly: true, fileMustExist: true });
+          const db = openDb(openable);
           db.prepare("SELECT 1").get();
           db.close();
-          lines.push("Opened a database successfully: OK");
+          lines.push(`Opened a database successfully: OK (engine: ${sqliteEngine()}, Node ${process.version})`);
         } catch (e) {
           const msg = e instanceof Error ? e.message.split("\n")[0] : String(e);
           lines.push(`Cannot open databases: ${msg}`);
-          lines.push("(If this mentions ABI/NODE_MODULE_VERSION, run: npm rebuild better-sqlite3)");
+          lines.push(`(Node ${process.version}. Node 22.13 or later has SQLite built in; on older versions run: npm rebuild better-sqlite3)`);
         }
       } else {
         lines.push("Skipped (no database files found).");

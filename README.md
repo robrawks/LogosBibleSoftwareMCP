@@ -8,13 +8,40 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 - **A Socratic Bible Study agent** that guides you through Scripture using questions (not lectures), welcoming any denominational background, with four questioning layers: Observation, Interpretation, Correlation, and Application
 - **A QA Tool Tester agent** that systematically exercises all tools and produces a pass/fail/skip report
 
+## Easiest install: the Claude desktop extension
+
+If you use the Claude desktop app and only want the tools, you need no Node.js, no terminal and none of the setup further down. The extension works in both of the app's tabs, Claude and Code. Claude Code run from a terminal does not load desktop extensions; for that, and for the Socratic Bible Study agent, use the setup below.
+
+1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
+2. In Claude, open Settings, then Desktop app, then Extensions, and open Advanced settings. Drag the file onto that page, or choose "Install Extension…" and pick it.
+3. Claude shows a strongly worded warning (see below). Confirm to install the extension.
+4. Optionally paste a free Biblia API key from [bibliaapi.com](https://bibliaapi.com/) into the extension's settings. Only the tools that read and search Bible text need it; your library, notes and highlights work without it. Leave the two folder settings empty.
+5. Ask Claude something like "use the Logos tools to list my notes on Romans 8".
+
+**About the warning.** Before installing, Claude says: "Installing will grant this extension access to everything on your computer. Any developer information shown has not been verified by Anthropic. Ensure you trust the source of this extension before installation." Claude shows this for every extension installed from a file. An extension is a program that runs on your computer with your own permissions, the same as any program you install, and the extension format has no way to ask for less. Anthropic has not reviewed this one. What it does with that access:
+
+- reads Logos's own data files, and never changes them;
+- opens passages, guides and searches in Logos, and takes a picture of the Logos window when asked for a screenshot;
+- sends Bible text lookups and searches to the Biblia web service, with your API key. Nothing from your notes, highlights or library is sent anywhere;
+- keeps a few small helper scripts in its own cache folder.
+
+The source code is in this repository, and the extension is built from it with `npm run extension`.
+
+Each tool starts out set to ask for permission before it runs. You can change that per tool in the extension's settings. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
+
+Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings the 32 tools; the Socratic Bible Study agent is a Claude Code feature and needs the setup below. To update, download the newer file and install it the same way.
+
+Tested in the Claude desktop app on Windows 11 with Verbum 55. Installing a newer file over an older one kept the settings, including the API key. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
+
 ## Prerequisites
+
+These are for the developer setup with Claude Code. The desktop extension above needs only Logos and the Claude app.
 
 | Requirement | Details |
 |-------------|---------|
 | **macOS or Windows** | macOS uses the `open` command and AppleScript; Windows uses the registered `logos4:` protocol handler and `tasklist` |
 | **Logos Bible Software** | macOS: `/Applications/Logos.app` (tested with v48); Windows: standard install under `%LOCALAPPDATA%Logos` (tested with v54). Verbum (the Catholic edition) is also supported (tested with v55 on Windows): it registers the same URL protocols and uses the same data layout under its own directory |
-| **Node.js** | v20+ (better-sqlite3 12 no longer supports Node 18) |
+| **Node.js** | v20+ (better-sqlite3 12 no longer supports Node 18). On v22.13 or later the server can also read Logos's databases with Node's built-in SQLite, so it keeps working when the `better-sqlite3` add-on cannot be installed or built |
 | **Claude Code** | Anthropic's CLI tool ([install guide](https://docs.anthropic.com/en/docs/claude-code)) |
 | **Biblia API Key** | Free key from [bibliaapi.com](https://bibliaapi.com/) |
 | **Xcode Command Line Tools** | macOS only: `clang` is required to compile the window-capture helper used by `capture_panel_screenshot` (install: `xcode-select --install`) |
@@ -225,6 +252,7 @@ LogosBibleSoftwareMCP/
 │   │   │   ├── logos-urls.ts          # Links the UI tools send to Logos
 │   │   │   ├── logos-app.ts           # Launching links; is Logos running
 │   │   │   ├── knowledge-lookup.ts    # Factbook names -> knowledge-base IDs
+│   │   │   ├── sqlite.ts              # SQLite engines: better-sqlite3, or Node's built-in
 │   │   │   ├── db.ts                  # Shared read-only SQLite helpers
 │   │   │   ├── sqlite-reader.ts       # Read-only Logos SQLite access
 │   │   │   ├── study-data.ts          # Reading plans, progress, history, passage lists
@@ -232,10 +260,15 @@ LogosBibleSoftwareMCP/
 │   │   │   └── screenshot-capture.ts  # macOS window capture
 │   │   └── utils/                     # clippings.ts (blob decoding), output.ts (json format), strip-markup.ts, tool-text.ts
 │   ├── tests/                         # Vitest suite; helpers/ builds fixture databases and runs the server over stdio
+│   ├── extension/manifest.json        # Desktop extension manifest (settings form, metadata)
+│   ├── scripts/build-extension.mjs    # Bundles the server and packs the .mcpb
+│   ├── build/                         # Extension output (after npm run extension)
 │   └── dist/                          # Built output (after npm run build)
 ```
 
-Run the tests with `cd logos-mcp-server && npm test`. They use fixture databases, so they don't need Logos or a Biblia API key.
+Run the tests with `cd logos-mcp-server && npm test`. They use fixture databases, so they don't need Logos or a Biblia API key. To run them on Node's built-in SQLite instead of better-sqlite3, set `LOGOS_SQLITE_ENGINE=node`.
+
+Build the desktop extension with `cd logos-mcp-server && npm run extension`. It bundles the server into one JavaScript file and writes `build/logos-bible-<version>.mcpb`.
 
 ## How It Works
 
@@ -347,6 +380,8 @@ The `passage` filter of `get_user_notes` and `get_user_highlights` matches on th
 **"BIBLIA_API_KEY is not set"** - Get a free key at [bibliaapi.com](https://bibliaapi.com/) and add it to the `env` block in `.mcp.json`. Bible-text tools need it, but Logos-local tools (notes, highlights, clippings, library catalog) work without it.
 
 **"Database not found"** - Logos isn't installed, or your data is at a non-standard path. Locate your databases (macOS: `find ~/Library/Application\ Support/Logos4 -name "*.db" -maxdepth 5`; Windows PowerShell: `Get-ChildItem $env:LOCALAPPDATA\Logos -Recurse -Filter *.db`) and set `LOGOS_DATA_DIR`.
+
+**"No SQLite engine could be loaded"** - The server reads Logos's databases with `better-sqlite3` when that add-on loads, and otherwise with the SQLite built into Node 22.13 and later. This error means neither is available: update Node, or run `npm rebuild better-sqlite3` in `logos-mcp-server`. The `diagnose` tool reports which engine and Node version are in use.
 
 **Screenshot tool fails** - Check that your terminal app has Screen Recording permission (System Settings → Privacy & Security → Screen Recording) and that Xcode Command Line Tools are installed (`xcode-select --install`).
 
