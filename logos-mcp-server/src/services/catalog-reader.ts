@@ -155,6 +155,42 @@ export function isLicensed(availability: number | null | undefined): boolean {
   return availability === LICENSED_AVAILABILITY;
 }
 
+// Availability seen on the user's Verbum 55 catalog (2026-12-09): 2 for almost
+// everything, 3 for two titles offered for purchase, 0 for 145 entries that
+// include personal books ("PBB:…"), which do open. So only 3 is refused.
+const NOT_LICENSED_AVAILABILITY = 3;
+
+/**
+ * Why a resource ID cannot be opened, checked before sending a link: Logos
+ * answers an unknown or unlicensed ID with a "Sorry, this book isn't
+ * available" tab, which the tools would otherwise report as opened.
+ *
+ * @param resourceId - The ID to check, e.g. "LLS:29.71.15".
+ * @returns A message saying why it cannot open, or null when it can (or when
+ *   the catalog cannot be read, so as not to block anything on that account).
+ */
+export function resourceIdProblem(resourceId: string): string | null {
+  try {
+    const db = openDb(DB_PATHS.catalog);
+    try {
+      const row = db
+        .prepare("SELECT Title, Availability FROM Records WHERE ResourceId = ?")
+        .get(resourceId.trim()) as { Title: string; Availability: number | null } | undefined;
+      if (!row) {
+        return `\`${resourceId}\` is not in your Logos library catalog, so nothing was opened. Find resource IDs with get_library_catalog.`;
+      }
+      if (row.Availability === NOT_LICENSED_AVAILABILITY) {
+        return `"${row.Title}" (\`${resourceId}\`) is in the catalog but not licensed, so Logos would only show "this book isn't available". Nothing was opened.`;
+      }
+      return null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 // Records.Languages is a space/comma separated list of ISO codes ("es", "en grc").
 export function languageClause(language: string): { sql: string; params: string[] } {
   const code = language.trim().toLowerCase();
@@ -357,6 +393,48 @@ export function getResourceIdsOfType(type: string): Set<string> {
 // DB is missing/unreadable or the id isn't found (callers should never throw).
 export function getResourceTitle(resourceId: string): string | null {
   return getResourceTitles([resourceId]).get(resourceId) ?? null;
+}
+
+/**
+ * A resource's full and abbreviated titles, as Logos shows them on its tabs.
+ *
+ * @param resourceId - Resource ID such as "LLS:ANCHOR87REVKOE".
+ * @returns The titles, or null when the catalog is missing or lacks the ID.
+ */
+export function getResourceTitleInfo(resourceId: string): { title: string; abbreviatedTitle: string | null } | null {
+  try {
+    const db = openDb(DB_PATHS.catalog);
+    try {
+      const row = db
+        .prepare("SELECT Title, AbbreviatedTitle FROM Records WHERE ResourceId = ?")
+        .get(resourceId) as { Title: string | null; AbbreviatedTitle: string | null } | undefined;
+      return row?.Title ? { title: row.Title, abbreviatedTitle: row.AbbreviatedTitle ?? null } : null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * IDs of the resources with exactly this title. Several books can share a
+ * title ("Revelation"), so a tab name may match more than one.
+ *
+ * @param title - A full catalog title, as shown on a Logos tab.
+ * @returns The IDs; empty when none match or the catalog is unreadable.
+ */
+export function getResourceIdsByTitle(title: string): string[] {
+  try {
+    const db = openDb(DB_PATHS.catalog);
+    try {
+      return (db.prepare("SELECT ResourceId FROM Records WHERE Title = ? LIMIT 50").all(title) as Array<{ ResourceId: string }>).map((r) => r.ResourceId);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
 }
 
 // Batched variant: one catalog open and one query for any number of ids.
