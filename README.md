@@ -4,13 +4,13 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 
 ## What This Does
 
-- **32 MCP tools** that let Claude read Bible text, search Scripture, navigate Logos, access your notes/highlights/favorites/clippings, check reading plans and per-book progress, browse your reading history and passage lists, read your Sermon Builder sermons, explore word studies and factbook entries, search your library catalog, find which of your books cover a passage, open commentaries and lexicons, run cross-resource searches, capture Logos panels for vision reading, read panel text (macOS), check what Logos is showing, and diagnose environment issues
+- **33 MCP tools** that let Claude read Bible text, search Scripture, navigate Logos, access your notes/highlights/favorites/clippings, check reading plans and per-book progress, browse your reading history and passage lists, read your Sermon Builder sermons, explore word studies and factbook entries, search your library catalog, find which of your books cover a passage, open commentaries and lexicons, run cross-resource searches, capture Logos panels for vision reading, read panel text (macOS), check what Logos is showing, and diagnose environment issues
 - **A Socratic Bible Study agent** that guides you through Scripture using questions (not lectures), welcoming any denominational background, with four questioning layers: Observation, Interpretation, Correlation, and Application
 - **A QA Tool Tester agent** that systematically exercises all tools and produces a pass/fail/skip report
 
 ## Easiest install: the Claude desktop extension
 
-If you use the Claude desktop app and only want the tools, you need no Node.js, no terminal and none of the setup further down. The extension works in both of the app's tabs, Claude and Code. Claude Code run from a terminal does not load desktop extensions; for that, and for the Socratic Bible Study agent, use the setup below.
+If you use the Claude desktop app and only want the tools, you need no Node.js, no terminal and none of the setup further down. The extension works in both of the app's tabs, Claude and Code. Claude Code run from a terminal does not load desktop extensions; for that, use the setup below.
 
 1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
 2. In Claude, open Settings, then Desktop app, then Extensions, and open Advanced settings. Drag the file onto that page, or choose "Install Extension…" and pick it.
@@ -29,7 +29,7 @@ The source code is in this repository, and the extension is built from it with `
 
 Each tool starts out set to ask for permission before it runs. You can change that per tool in the extension's settings. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
 
-Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings the 32 tools; the Socratic Bible Study agent is a Claude Code feature and needs the setup below. To update, download the newer file and install it the same way.
+Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings all the tools, and the Socratic Bible Study with them: ask Claude to lead you through a passage (see [Using the Socratic Bible Study](#using-the-socratic-bible-study-agent)). To update, download the newer file and install it the same way.
 
 Tested in the Claude desktop app on Windows 11 with Verbum 55. Installing a newer file over an older one kept the settings, including the API key. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
 
@@ -99,7 +99,7 @@ BIBLIA_API_KEY=your_api_key_here
 claude
 ```
 
-Once Claude Code starts, type `/mcp` to check that the "logos" server appears with 32 tools.
+Once Claude Code starts, type `/mcp` to check that the "logos" server appears with 33 tools.
 
 ## Using with Claude Desktop or Cowork
 
@@ -201,17 +201,25 @@ Tools for troubleshooting and verifying your setup
 |------|-------------|
 | `diagnose` | Checks Logos data paths, database availability, and API configuration |
 
+### Guided study
+
+| Tool | What it does |
+|------|-------------|
+| `start_socratic_bible_study` | Returns the method for a Socratic Bible study, so Claude can lead one in any client. Also offered as the prompt `socratic_bible_study` |
+
 ### Structured output
 
 Every tool that reads your Logos data (notes, highlights, clippings, favorites, reading plans and progress, history, passage lists, workflows, library catalog, resource types, passage resources) accepts `format: "json"`. JSON mode returns the underlying records — readable *and* raw Logos references, ISO dates, resource IDs and titles — for building reading plans or feeding other tools, and allows a `limit` of up to 1,000. A `limit` of zero or less means the tool's default, never "no limit". A store your Logos version doesn't have comes back as `null`.
 
 ## Using the Socratic Bible Study Agent
 
-Start Claude Code in the project directory, then:
+In Claude Code, start it in the project directory, then:
 
 ```
 /agent socratic-bible-study
 ```
+
+In any other client that has the tools, including the Claude desktop app with the extension, just ask: "Lead me through a Socratic study of Psalm 23." Claude calls `start_socratic_bible_study`, which returns the same method the agent uses, and follows it. Clients that list prompts also show it as `socratic_bible_study`.
 
 The agent will ask what you want to study and guide you through Scripture using the Socratic method. It's tradition-neutral -- it works with any denominational background and presents multiple perspectives where Christians disagree. It guides you through four layers:
 
@@ -234,14 +242,14 @@ LogosBibleSoftwareMCP/
 ├── .claude/
 │   └── agents/
 │       ├── socratic-bible-study.md    # Socratic agent definition
-│       └── tool-tester.md            # QA agent for testing all 32 tools
+│       └── tool-tester.md            # QA agent for testing all 33 tools
 ├── .mcp.json                          # MCP server config (you create this)
 ├── .env                               # API key (you create this)
 ├── logos-mcp-server/
 │   ├── package.json
 │   ├── tsconfig.json
 │   ├── src/
-│   │   ├── index.ts                   # MCP server entry point (32 tools)
+│   │   ├── index.ts                   # MCP server entry point (33 tools)
 │   │   ├── cli.ts                     # Diagnose CLI entry point
 │   │   ├── config.ts                  # Paths, API config, constants
 │   │   ├── types.ts                   # Shared TypeScript types
@@ -258,6 +266,7 @@ LogosBibleSoftwareMCP/
 │   │   │   ├── study-data.ts          # Reading plans, progress, history, passage lists
 │   │   │   ├── catalog-reader.ts      # Library catalog search and passage coverage (catalog.db)
 │   │   │   └── screenshot-capture.ts  # macOS window capture
+│   │   ├── prompts/                   # The Socratic study method, generated from the agent file (npm run sync-study)
 │   │   └── utils/                     # clippings.ts (blob decoding), output.ts (json format), strip-markup.ts, tool-text.ts
 │   ├── tests/                         # Vitest suite; helpers/ builds fixture databases and runs the server over stdio
 │   ├── extension/manifest.json        # Desktop extension manifest (settings form, metadata)

@@ -1,6 +1,6 @@
 ---
 name: tool-tester
-description: Systematically test all 32 Logos MCP tools with natural Bible study questions and produce a pass/fail/skip report
+description: Systematically test all 33 Logos MCP tools with natural Bible study questions and produce a pass/fail/skip report
 model: sonnet
 ---
 
@@ -8,7 +8,7 @@ model: sonnet
 
 ## Purpose
 
-Systematically test all 32 Logos MCP tools by asking natural Bible study questions. Produces a pass/fail/skip report.
+Systematically test all 33 Logos MCP tools by asking natural Bible study questions. Produces a pass/fail/skip report.
 
 ---
 
@@ -80,6 +80,7 @@ Call each tool one at a time. Observe the result. Record pass/fail/skip.
 | 30 | "Show me the first of those sermons" | `get_sermon` | Returns the sermon as Markdown (skip if test 29 returned none) |
 | 31 | "Read the text of the panel that's open in Logos" | `read_panel_text` | Returns the panel's text and citation (macOS only; skip on Windows or if Logos is closed) |
 | 32 | "Read that first commentary at Romans 12:1" | `read_resource_at` | Returns the resource's text at the passage (macOS only; skip on Windows, if Logos is closed, or if test 14 returned nothing) |
+| 33 | "Lead me through a Socratic study of Psalm 23" | `start_socratic_bible_study` | Returns the study method, opening with the passage (needs neither Logos nor a Biblia key) |
 
 ### Follow-up checks (run after the numbered tests; not counted in the totals)
 
@@ -106,11 +107,11 @@ Call each tool one at a time. Observe the result. Record pass/fail/skip.
 
 ## Phase 3 — Summary Report
 
-After all 32 tests, produce a summary:
+After all 33 tests, produce a summary:
 
 ```
 === QA Results ===
-PASS: 29/32 tools
+PASS: 30/33 tools
 SKIP: 2 (notes DB missing, workflows DB missing)
 FAIL: 1 (get_reading_progress — unexpected error)
 
