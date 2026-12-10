@@ -1,4 +1,4 @@
-import type Database from "better-sqlite3";
+import type { SqliteDb } from "./sqlite.js";
 import { DB_PATHS } from "../config.js";
 import { openDb, hasTable, escapeLike } from "./db.js";
 import { logosRawToHuman, parseLogosBibleRef, logosBookNumber, toGenericPoint } from "./logos-books.js";
@@ -12,8 +12,8 @@ import type { HistoryBookmark, HistoryConfirmation, HistoryTarget, HistoryVisit,
 // can say "not available" instead of failing.
 
 // Open a store only if it has the table the reader needs; null otherwise.
-function openIfPresent(path: string, table: string): Database.Database | null {
-  let db: Database.Database;
+function openIfPresent(path: string, table: string): SqliteDb | null {
+  let db: SqliteDb;
   try {
     db = openDb(path);
   } catch {

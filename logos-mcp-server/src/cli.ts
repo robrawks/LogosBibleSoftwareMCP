@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { existsSync } from "fs";
-import Database from "better-sqlite3";
+import { openDb } from "./services/db.js";
+import { sqliteEngine } from "./services/sqlite.js";
 import { LOGOS_DATA_DIR, LOGOS_CATALOG_DIR, DB_PATHS, OPTIONAL_DB_NAMES, BIBLIA_API_KEY } from "./config.js";
 
 let ok = true;
@@ -24,21 +25,21 @@ for (const [name, path] of Object.entries(DB_PATHS)) {
   console.log(`  ${icon} ${name.padEnd(16)} ${path}${note}`);
 }
 
-// existsSync alone can't catch an unloadable SQLite driver (e.g. a
-// better-sqlite3 ABI mismatch after a Node upgrade) — actually open one DB.
+// existsSync alone can't catch an unloadable SQLite engine: actually open
+// one database, and say which engine and Node runtime did it.
 console.log("\nSQLite engine:");
 const openable = Object.values(DB_PATHS).find((p) => existsSync(p));
 if (openable) {
   try {
-    const db = new Database(openable, { readonly: true, fileMustExist: true });
+    const db = openDb(openable);
     db.prepare("SELECT 1").get();
     db.close();
-    console.log("  ✓ opened a database successfully");
+    console.log(`  ✓ opened a database successfully (engine: ${sqliteEngine()}, Node ${process.version})`);
   } catch (err) {
     ok = false;
     const msg = err instanceof Error ? err.message.split("\n")[0] : String(err);
     console.log(`  ✗ cannot open databases: ${msg}`);
-    console.log("    (if this mentions ABI/NODE_MODULE_VERSION, run: npm rebuild better-sqlite3)");
+    console.log(`    (Node ${process.version}. Node 22.13 or later has SQLite built in; on older versions run: npm rebuild better-sqlite3)`);
   }
 } else {
   console.log("  - skipped (no database files found)");
