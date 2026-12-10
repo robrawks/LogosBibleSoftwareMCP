@@ -1037,6 +1037,8 @@ async function main() {
       const lines: string[] = [];
       lines.push("## Logos MCP Environment Diagnostics\n");
 
+      lines.push(`**Server version**: ${SERVER_VERSION}\n`);
+
       lines.push(`**LOGOS_DATA_DIR**: \`${LOGOS_DATA_DIR}\``);
       lines.push(`  ${existsSync(LOGOS_DATA_DIR) ? "OK" : "MISSING"}\n`);
 

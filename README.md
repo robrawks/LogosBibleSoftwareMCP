@@ -27,7 +27,7 @@ If you use the Claude desktop app and only want the tools, you need no Node.js, 
 
 The source code is in this repository, and the extension is built from it with `npm run extension`.
 
-Each tool starts out set to ask for permission before it runs. You can change that per tool in the extension's settings. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
+Each tool starts out set to ask for permission before it runs. Allowing a tool when Claude asks lasts only for that conversation; to stop the questions for good, change the tool's permission in Settings, then Plugins, under this extension. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
 
 Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings all the tools, and the Socratic Bible Study with them: ask Claude to lead you through a passage (see [Using the Socratic Bible Study](#using-the-socratic-bible-study-agent)). To update, download the newer file and install it the same way.
 
