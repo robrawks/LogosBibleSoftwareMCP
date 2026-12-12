@@ -145,8 +145,8 @@ Tools that open things in the Logos desktop app
 | `open_guide` | Opens a Passage Guide or Exegetical Guide for a passage, or a Topic Guide for a topic, and confirms it opened |
 | `get_logos_state` | Checks whether Logos is running and lists its open window titles (macOS and Windows) |
 | `capture_panel_screenshot` | Navigates Logos and captures the window as an image for AI vision (macOS and Windows) |
-| `read_panel_text` | macOS only: reads the text of the open resource panel by selecting and copying it |
-| `read_resource_at` | macOS only: opens a resource at a passage and returns its text in one step |
+| `read_panel_text` | Reads the text of an open book panel (macOS and Windows; see [Reading resource text](#reading-resource-text)) |
+| `read_resource_at` | Opens a resource at a passage and returns its text in one step (macOS and Windows) |
 
 **How opens are confirmed.** `navigate_passage`, `open_resource`, `open_guide`, `open_factbook`, `open_word_study` and `search_all` watch Logos's own history (`history.db`) after sending the link. The reply says the item opened, that Logos was already showing it, that Logos recorded nothing but visited that location within the last day (its tab is most likely still open: Logos records no visit when it switches to an open tab; where the window title names it, the reply says Logos is showing it), or that Logos did not confirm it (usually because Logos is busy). On macOS a link that is not confirmed is sent once more, which fills in a guide that opened as an empty tab on the first try. On a Logos version without `history.db`, they report that the link was sent, as before.
 
@@ -265,7 +265,9 @@ LogosBibleSoftwareMCP/
 │   │   │   ├── sqlite-reader.ts       # Read-only Logos SQLite access
 │   │   │   ├── study-data.ts          # Reading plans, progress, history, passage lists
 │   │   │   ├── catalog-reader.ts      # Library catalog search and passage coverage (catalog.db)
-│   │   │   └── screenshot-capture.ts  # macOS window capture
+│   │   │   ├── panel-text.ts          # Reading panel text on macOS (drag, copy)
+│   │   │   ├── panel-text-windows.ts  # Reading panel text on Windows (UI Automation)
+│   │   │   └── screenshot-capture.ts  # Window capture and titles (macOS and Windows)
 │   │   ├── prompts/                   # The Socratic study method, generated from the agent file (npm run sync-study)
 │   │   └── utils/                     # clippings.ts (blob decoding), output.ts (json format), strip-markup.ts, tool-text.ts
 │   ├── tests/                         # Vitest suite; helpers/ builds fixture databases and runs the server over stdio
@@ -298,9 +300,13 @@ Windows:  %LOCALAPPDATA%\Logos\Documents\<instance-id>\
 ```
 
 Verbum installs are detected automatically when no Logos directory exists (`%LOCALAPPDATA%\Verbum` on Windows, `~/Library/Application Support/Verbum` on macOS).
-### Reading resource text (macOS)
+### Reading resource text
 
-Logos resource files are encrypted and the reader panel exposes no accessibility tree, so text is read through the app itself: `read_panel_text` drag-selects the visible panel, copies it and returns the text plus the citation Logos attaches; `pages` scrolls and reads several screens (overlaps removed). `read_resource_at` does the whole thing in one call: open a resource at a passage, wait, read. Every "opens the Logos UI" tool (navigate_passage, open_resource, open_guide, search_all, open_word_study, open_factbook) can be followed by `read_panel_text` to get what it opened as text. Requires Accessibility permission for the host app and an uncovered Logos window.
+Logos resource files are encrypted, so text is read from the app itself. The two platforms do it differently.
+
+**Windows.** Each book panel offers its text to screen readers through UI Automation, so `read_panel_text` reads it directly: no mouse, keyboard or clipboard, and it works while Logos is behind other windows or minimized. The reply names the book from the panel's tab, gives its location from the panel's navigation box ("Revelation 13:1", or "Volume 2, Page 85" in a book without Bible references) and, when the locator bar is shown, the part of the book ("G › Galatia › I. Galatia Proper"), says which pane it is when a tab shows several books side by side, and lists the other panels showing. With `pages` above 1 it brings Logos forward for a moment, pages with Page Down and hands focus back (set `LOGOS_RESTORE_FOCUS=false` to leave Logos in front); a minimized window can only be read one screen at a time. `read_resource_at` opens the resource, waits until a panel's tab shows it, and reads the panel the link opened or moved (with the same book open in two windows, not the copy left at the old place); if none shows it, it says so rather than read another book, and when the book replaced another in its panel, the reply says which. Guides and searches are web pages inside Logos and expose no text. `LOGOS_PAGE_WAIT_MS` (default 900) is the wait after each Page Down. Two open books with the same title cannot be told apart by their tabs.
+
+**macOS.** The reader panel exposes no accessibility tree there, so `read_panel_text` drag-selects the visible panel, copies it and returns the text plus the citation Logos attaches; `pages` scrolls and reads several screens (overlaps removed). `read_resource_at` does the whole thing in one call: open a resource at a passage, wait, then try the panels largest first and read the one whose copied citation names the requested book (Logos exposes no panel titles on macOS, so the citation is the only check); if none does, it says so rather than return another book's text, and if Logos copies without a citation it reads the largest panel with a caution. Every "opens the Logos UI" tool (navigate_passage, open_resource, open_guide, search_all, open_word_study, open_factbook) can be followed by `read_panel_text` to get what it opened as text. Requires Accessibility permission for the host app and an uncovered Logos window.
 
 **Calibration.** The text area is located by fixed offsets from the panel edges (defaults measured on Logos v48: 165 px from the top for tab bar + toolbar + locator bar, 20 left, 40 right for the scrollbar, 10 bottom). If reads come back empty or start with toolbar labels — a different Logos version, hidden locator bar, larger UI scale — set `LOGOS_PANEL_TEXT_OFFSETS="top,left,right,bottom"` in the server `env` (e.g. `"130,20,40,10"`). `LOGOS_SIDEBAR_WIDTH` (default 60) is the icon sidebar skipped when no panel window can be told apart from the main window. Run with `LOGOS_DEBUG=1` to see the drag rectangle actually used.
 
@@ -407,7 +413,7 @@ The `passage` filter of `get_user_notes` and `get_user_highlights` matches on th
 - **Word study** - `open_word_study` studies the word exactly as given (`lemma=lbs/<el|he|en>/<word>`): Greek and Hebrew must be in their own script, and a transliteration such as `agape` is studied as an English word. Verified on Verbum 55 (Windows). Other forms (`ref=` with `g:agape`, `q=g:agape`, `lemma.lbs/grc/ἀγάπη`, `en:healing`) open the guide empty on Logos 54.
 - **Bible and Books search** - `search_all` with `kind: "bible"` or `"books"` reuses the resource scope last chosen in that Logos search tab, so results may be limited to it.
 - **Sermon Starter Guide** - opens via link, but without the requested theme: Logos ignores the subject in the link.
-- **Windows** - `read_panel_text` and `read_resource_at` are macOS only (they drive the mouse and clipboard through macOS APIs). Everything else works on Windows, including `get_logos_state` window titles and `capture_panel_screenshot`.
+- **Windows** - Every tool works on Windows. `read_panel_text` and `read_resource_at` read book panels through UI Automation instead of the mouse and clipboard used on macOS; see [Reading resource text](#reading-resource-text).
 
 ## License
 

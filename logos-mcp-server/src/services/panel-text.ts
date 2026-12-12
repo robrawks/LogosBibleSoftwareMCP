@@ -176,12 +176,16 @@ export type PanelSelector = "left" | "right" | "largest" | number;
 interface Rect { x: number; y: number; width: number; height: number; name: string; app: string }
 
 /**
- * Locate the reading panel to select. CGWindowList exposes Logos' internal
+ * Locate the reading panels. CGWindowList exposes Logos' internal
  * panel windows (layer 0, unnamed) alongside the main app window (named
  * "Logos…"). Panel widths/x are reliable; their reported heights are not
  * (CEF sub-windows), so the bottom edge is taken from the main window.
+ *
+ * @returns The panels from left to right; one rectangle covering the main
+ *   window (minus its sidebar) when no panel can be told apart; null when
+ *   there is no Logos window.
  */
-async function pickPanel(selector: PanelSelector): Promise<Rect | null> {
+async function findPanels(): Promise<Rect[] | null> {
   const windows = await getLogosWindows();
   const main = windows
     .filter((w) => w.layer === 0 && isMainWindowName(w.name))
@@ -204,19 +208,77 @@ async function pickPanel(selector: PanelSelector): Promise<Rect | null> {
     .filter((w) => !candidates.some((o) => o !== w && o.width * o.height > w.width * w.height && overlaps(w, o)))
     .sort((a, b) => a.x - b.x);
 
-  let chosen: LogosWindow | undefined;
   if (panels.length === 0) {
-    chosen = main; // single-panel layout: fall back to the whole window
-  } else if (selector === "left") chosen = panels[0];
-  else if (selector === "right") chosen = panels[panels.length - 1];
-  else if (typeof selector === "number") chosen = panels[Math.min(Math.max(selector, 1), panels.length) - 1];
-  else chosen = panels.reduce((b, w) => (w.width * w.height > b.width * b.height ? w : b));
-
-  if (chosen === main) {
+    // Single-panel layout: fall back to the whole window.
     if (process.env.LOGOS_DEBUG) console.error("[read_panel_text] no panel windows found; falling back to the main window minus the sidebar");
-    return { x: main.x + MAIN_WINDOW_SIDEBAR_WIDTH, y: main.y, width: main.width - MAIN_WINDOW_SIDEBAR_WIDTH, height: main.height, name: main.name, app };
+    return [{ x: main.x + MAIN_WINDOW_SIDEBAR_WIDTH, y: main.y, width: main.width - MAIN_WINDOW_SIDEBAR_WIDTH, height: main.height, name: main.name, app }];
   }
-  return { x: chosen.x, y: chosen.y, width: chosen.width, height: mainBottom - chosen.y, name: main.name, app };
+  return panels.map((w) => ({ x: w.x, y: w.y, width: w.width, height: mainBottom - w.y, name: main.name, app }));
+}
+
+/** Pick one panel (left to right) by selector; "largest" by area. */
+export function selectPanel<T extends { width: number; height: number }>(panels: T[], selector: PanelSelector): T {
+  if (selector === "left") return panels[0];
+  if (selector === "right") return panels[panels.length - 1];
+  if (typeof selector === "number") return panels[Math.min(Math.max(selector, 1), panels.length) - 1];
+  return panels.reduce((b, w) => (w.width * w.height > b.width * b.height ? w : b));
+}
+
+/**
+ * The order to look for a resource's panel in: the largest first (the old
+ * default, and usually where Logos opens a book), then the rest left to right.
+ */
+export function searchOrder<T extends { width: number; height: number }>(panels: T[]): T[] {
+  if (panels.length === 0) return [];
+  const largest = selectPanel(panels, "largest");
+  return [largest, ...panels.filter((p) => p !== largest)];
+}
+
+/** A panel's position for messages: "left", "right" or "panel 2 of 3". */
+export function panelLabel(index: number, count: number): string {
+  if (count === 1) return "the only panel";
+  if (index === 0) return "the left panel";
+  if (index === count - 1) return "the right panel";
+  return `panel ${index + 1} of ${count}`;
+}
+
+/** Lower case, accents and punctuation removed, spaces collapsed. */
+export function normalizeTitle(title: string): string {
+  return title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/**
+ * Whether the title in a copied citation names the wanted resource. Logos's
+ * citation title can drop a subtitle or a volume range that the catalog
+ * title has ("…, Volumes I–XV"), or the reverse, so one may contain the
+ * other; a short title must match exactly, so "Revelation" does not match
+ * "Revelation: A New Translation…".
+ *
+ * @returns true or false, or null when the copy carried no title.
+ */
+export function citationMatches(
+  citationTitle: string | undefined,
+  wanted: { title: string; abbreviatedTitle?: string | null }
+): boolean | null {
+  if (!citationTitle || !citationTitle.trim()) return null;
+  const cited = normalizeTitle(citationTitle);
+  const names = [wanted.title, wanted.abbreviatedTitle].filter((t): t is string => !!t).map(normalizeTitle).filter(Boolean);
+  return names.some((name) => {
+    if (cited === name) return true;
+    const [shorter, longer] = cited.length <= name.length ? [cited, name] : [name, cited];
+    return shorter.length >= 12 && (longer.startsWith(shorter + " ") || longer.endsWith(" " + shorter) || longer.includes(" " + shorter + " "));
+  });
+}
+
+async function pickPanel(selector: PanelSelector): Promise<Rect | null> {
+  const panels = await findPanels();
+  return panels ? selectPanel(panels, selector) : null;
 }
 
 /**
@@ -255,7 +317,21 @@ export async function readPanelTextUnlocked(pages = 1, panel: PanelSelector = "l
 
   const win = await pickPanel(panel);
   if (!win) throw new Error("No Logos window found. Is Logos running and visible?");
+  return readRect(win, pages);
+}
 
+/**
+ * Drag-select, copy and page through one panel.
+ *
+ * @param accept - Checked against the first screen's citation; when it
+ *   returns false, reading stops after that screen and `rejected` is set.
+ */
+async function readRect(
+  win: Rect,
+  pages: number,
+  accept?: (citation: Record<string, string>) => boolean
+): Promise<PanelTextResult & { rejected?: boolean }> {
+  let rejected = false;
   const previousClipboard = await readClipboard().catch(() => "");
   await ensureLogosFrontmost(win.app);
   await sleep(300);
@@ -309,6 +385,10 @@ export async function readPanelTextUnlocked(pages = 1, panel: PanelSelector = "l
     }
     if (Object.keys(pageCitation).length > 0) citation = pageCitation;
     chunks.push(body);
+    if (p === 0 && accept && !accept(citation)) {
+      rejected = true;
+      break;
+    }
   }
 
   // Clear the selection (a short drag-and-drop on the selected text) so a
@@ -327,5 +407,74 @@ export async function readPanelTextUnlocked(pages = 1, panel: PanelSelector = "l
   }
 
   const text = chunks.reduce((acc, c) => mergeOverlap(acc, c), "");
-  return { text, citation, pages: chunks.length, requestedPages: pages, window: win.name };
+  return { text, citation, pages: chunks.length, requestedPages: pages, window: win.name, ...(rejected ? { rejected } : {}) };
+}
+
+/** What read_resource_at read on macOS, and anything the reader should doubt. */
+export interface ResourcePanelRead {
+  result: PanelTextResult;
+  /** Which panel was read, e.g. "the left panel". */
+  panel: string;
+  cautions: string[];
+}
+
+/**
+ * Read the panel showing a resource that was just opened. Without
+ * `selector`, panels are tried largest first and the first whose copied
+ * citation names the resource is read in full; if the largest panel's copy
+ * carries no citation at all (Logos can be set to copy without one), the
+ * book cannot be checked and that panel is read with a caution. With
+ * `selector`, that panel is read and a mismatch is reported as a caution.
+ *
+ * @throws When no panel's citation names the resource, listing what each
+ *   panel's citation gave instead.
+ */
+export async function readResourcePanelUnlocked(
+  pages: number,
+  wanted: { title: string; abbreviatedTitle?: string | null },
+  selector?: PanelSelector
+): Promise<ResourcePanelRead> {
+  if (process.platform !== "darwin") {
+    throw new Error("read_resource_at's panel search is macOS-only (uses CGEvent + pbpaste).");
+  }
+  await ensureDragHelper();
+  const panels = await findPanels();
+  if (!panels) throw new Error("No Logos window found. Is Logos running and visible?");
+  const label = (p: Rect) => panelLabel(panels.indexOf(p), panels.length);
+
+  if (selector !== undefined) {
+    const win = selectPanel(panels, selector);
+    const result = await readRect(win, pages);
+    const match = citationMatches(result.citation.title, wanted);
+    const cautions =
+      match === false
+        ? [`Caution: the copied citation names "${result.citation.title}", not "${wanted.title}", so ${label(win)} may show another book.`]
+        : match === null
+          ? [`Caution: Logos copied no citation, so it could not be checked that ${label(win)} shows "${wanted.title}".`]
+          : [];
+    return { result, panel: label(win), cautions };
+  }
+
+  const seen: string[] = [];
+  for (const win of searchOrder(panels)) {
+    let match: boolean | null = null;
+    const result = await readRect(win, pages, (citation) => {
+      match = citationMatches(citation.title, wanted);
+      return match !== false;
+    });
+    if (match === true) return { result, panel: label(win), cautions: [] };
+    if (match === null && seen.length === 0) {
+      // The first panel tried copied no citation: Logos is probably set to copy
+      // without one, so no panel can be checked. Read this one, as before.
+      return {
+        result,
+        panel: label(win),
+        cautions: [`Caution: Logos copied no citation, so it could not be checked that ${label(win)} shows "${wanted.title}".`],
+      };
+    }
+    seen.push(`${label(win)}: ${result.citation.title ? `"${result.citation.title}"` : "no citation"}`);
+  }
+  throw new Error(
+    `No panel's copied citation names "${wanted.title}", so nothing was returned rather than another book's text. Citations found: ${seen.join("; ")}. Pass \`panel\` to read one panel regardless.`
+  );
 }

@@ -346,6 +346,34 @@ function historyRowToVisit(r: HistoryRow): HistoryVisit {
 }
 
 /**
+ * Where Logos last arrived in any of the given resources, from its history:
+ * the newest row recorded for one of them. A panel may have been scrolled
+ * since, which records nothing.
+ *
+ * @param resourceIds - Resource IDs such as "LLS:1.0.41".
+ * @returns The visit, or null when there is none or history.db is absent.
+ */
+export function lastVisitOfResources(resourceIds: string[]): HistoryVisit | null {
+  const ids = resourceIds.filter(Boolean);
+  if (ids.length === 0) return null;
+  const db = openIfPresent(DB_PATHS.history, "History");
+  if (!db) return null;
+  try {
+    // Exact ID match: "Resource|Id=LLS:LEB|…" but not "…Id=LLS:LEB2|…".
+    const clauses = ids.map(() => "(Bookmark LIKE ? ESCAPE '\\' OR Bookmark = ?)").join(" OR ");
+    const params = ids.flatMap((id) => [`Resource|Id=${escapeLike(id)}|%`, `Resource|Id=${id}`]);
+    const row = db
+      .prepare(`SELECT Id, Title, Subtitle, LastVisited, Bookmark FROM History WHERE IsDeleted = 0 AND (${clauses}) ORDER BY rowid DESC LIMIT 1`)
+      .get(...params) as HistoryRow | undefined;
+    return row ? historyRowToVisit(row) : null;
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * The user's Logos browsing history, newest first. `since` is compared with
  * the stored UTC ISO LastVisited, so a date ("2026-10-01") or a full
  * timestamp both work. Null when history.db is absent.
