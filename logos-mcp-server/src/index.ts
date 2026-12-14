@@ -54,7 +54,7 @@ import {
   getReadingProgress,
   getUserNotes,
 } from "./services/sqlite-reader.js";
-import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources } from "./services/catalog-reader.js";
+import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem } from "./services/catalog-reader.js";
 import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
 import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend } from "./services/study-data.js";
 import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
@@ -220,6 +220,8 @@ async function main() {
         .describe("Resource ID of the Bible to open it in, e.g. 'LLS:LEB' (find IDs with get_library_catalog type 'Bible'). Default: the user's preferred Bible"),
     },
     async ({ reference, bible_resource_id }) => {
+      const problem = bible_resource_id ? resourceIdProblem(bible_resource_id) : null;
+      if (problem) return err(problem);
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
       // With no Bible named, the link opens the user's preferred Bible; the
       // history check then accepts whichever resource landed on the reference.
@@ -685,6 +687,8 @@ async function main() {
       reference: z.string().optional().describe("Bible reference to navigate to within the resource (e.g., 'Romans 12:1')"),
     },
     async ({ resource_id, reference }) => {
+      const problem = resourceIdProblem(resource_id);
+      if (problem) return err(problem);
       if (!(await isLogosRunning())) return text(LOGOS_NOT_RUNNING);
       const target: HistoryTarget = { kind: "resource", resourceId: resource_id, reference };
       const opened = await openAndConfirm(target, () => buildResourceUrl(resource_id, reference));
@@ -852,6 +856,8 @@ async function main() {
       wait_ms: z.number().int().min(500).max(15000).optional().describe("Wait after opening before reading (default: 2500)"),
     },
     async ({ resource_id, reference, pages, panel, wait_ms }) => {
+      const problem = resourceIdProblem(resource_id);
+      if (problem) return err(problem);
       if (!(await isLogosRunning())) return err("Logos is not running. Launch Logos first.");
       try {
         // One lock for the whole open → wait → read sequence so no other UI
@@ -1008,6 +1014,10 @@ async function main() {
         .describe("Max image width in px before base64 encoding (default 1400). Lower = fewer tokens."),
     },
     async ({ panel_type, reference, guide_type, resource_id, wait_ms, max_width }) => {
+      if (panel_type === "resource" && resource_id) {
+        const problem = resourceIdProblem(resource_id);
+        if (problem) return err(problem);
+      }
       const result = await captureLogosPanel(panel_type as CaptureToolType, {
         reference,
         guideType: guide_type,
