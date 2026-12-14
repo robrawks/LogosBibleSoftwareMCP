@@ -1,16 +1,23 @@
 # Logos Bible Software MCP Server + Socratic Bible Study Agent
 
-A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects [Claude Code](https://docs.anthropic.com/en/docs/claude-code) to [Logos Bible Software](https://www.logos.com/), plus a custom Socratic Bible study agent that uses these tools for guided theological dialogue.
+A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that connects the Claude desktop app and [Claude Code](https://docs.anthropic.com/en/docs/claude-code) to [Logos Bible Software](https://www.logos.com/), plus a custom Socratic Bible study agent that uses these tools for guided theological dialogue.
 
 ## What This Does
 
-- **33 MCP tools** that let Claude read Bible text, search Scripture, navigate Logos, access your notes/highlights/favorites/clippings, check reading plans and per-book progress, browse your reading history and passage lists, read your Sermon Builder sermons, explore word studies and factbook entries, search your library catalog, find which of your books cover a passage, open commentaries and lexicons, run cross-resource searches, capture Logos panels for vision reading, read panel text (macOS), check what Logos is showing, and diagnose environment issues
+- **33 MCP tools** that let Claude read Bible text, search Scripture, navigate Logos, access your notes/highlights/favorites/clippings, check reading plans and per-book progress, browse your reading history and passage lists, read your Sermon Builder sermons, explore word studies and factbook entries, search your library catalog, find which of your books cover a passage, open commentaries and lexicons, run cross-resource searches, capture Logos panels for vision reading, read the text of open books (macOS and Windows), check what Logos is showing, and diagnose environment issues
 - **A Socratic Bible Study agent** that guides you through Scripture using questions (not lectures), welcoming any denominational background, with four questioning layers: Observation, Interpretation, Correlation, and Application
 - **A QA Tool Tester agent** that systematically exercises all tools and produces a pass/fail/skip report
 
-## Easiest install: the Claude desktop extension
+## Installation
 
-If you use the Claude desktop app and only want the tools, you need no Node.js, no terminal and none of the setup further down. The extension works in both of the app's tabs, Claude and Code. Claude Code run from a terminal does not load desktop extensions; for that, use the setup below.
+There are two ways to install the server. Pick one:
+
+- **[Option 1: the Claude desktop extension](#option-1-claude-desktop-extension-easiest)**, if you use the Claude desktop app. One file to install; no Node.js, terminal or configuration files.
+- **[Option 2: from source](#option-2-from-source-claude-code-and-developers)**, for Claude Code run from a terminal, for other MCP clients, or to work on the code.
+
+### Option 1: Claude desktop extension (easiest)
+
+The extension works in both of the Claude app's tabs, Claude and Code. Claude Code run from a terminal does not load desktop extensions; for that, use Option 2.
 
 1. Download `logos-bible-<version>.mcpb` from the [latest release](https://github.com/robrawks/LogosBibleSoftwareMCP/releases/latest).
 2. In Claude, open Settings, then Desktop app, then Extensions, and open Advanced settings. Drag the file onto that page, or choose "Install Extension…" and pick it.
@@ -27,15 +34,17 @@ If you use the Claude desktop app and only want the tools, you need no Node.js, 
 
 The source code is in this repository, and the extension is built from it with `npm run extension`.
 
-Each tool starts out set to ask for permission before it runs. You can change that per tool in the extension's settings. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
+Each tool starts out set to ask for permission before it runs. Allowing a tool when Claude asks lasts only for that conversation; to stop the questions for good, change the tool's permission in Settings, then Plugins, under this extension. All of them only read your Logos data or open things in Logos; none changes or deletes anything.
 
 Logos or Verbum must be installed on the same computer (macOS or Windows). The extension brings all the tools, and the Socratic Bible Study with them: ask Claude to lead you through a passage (see [Using the Socratic Bible Study](#using-the-socratic-bible-study-agent)). To update, download the newer file and install it the same way.
 
 Tested in the Claude desktop app on Windows 11 with Verbum 55. Installing a newer file over an older one kept the settings, including the API key. The extension runs on the Node.js built into the Claude app and reads Logos's databases with Node's built-in SQLite, so it contains no compiled code.
 
-## Prerequisites
+### Option 2: From source (Claude Code and developers)
 
-These are for the developer setup with Claude Code. The desktop extension above needs only Logos and the Claude app.
+This is the recommended path for Claude Code run from a terminal, which does not load desktop extensions. Inside the Claude desktop app you do not need it: the extension from Option 1 works in both of the app's tabs, Claude and Code. This path is also for other MCP clients and for working on the code. It builds the server from this repository and connects it to your client.
+
+#### Prerequisites
 
 | Requirement | Details |
 |-------------|---------|
@@ -47,16 +56,16 @@ These are for the developer setup with Claude Code. The desktop extension above 
 | **Xcode Command Line Tools** | macOS only: `clang` is required to compile the window-capture helper used by `capture_panel_screenshot` (install: `xcode-select --install`) |
 | **macOS permissions** | Screen Recording permission for your terminal app (System Settings → Privacy & Security → Screen Recording) is required for screenshots; Automation/Accessibility permission is prompted on first AppleScript use (detecting whether Logos is running) |
 
-## Setup
+#### Setup
 
-### 1. Clone the repo
+**1. Clone the repo**
 
 ```bash
 git clone https://github.com/robrawks/LogosBibleSoftwareMCP.git
 cd LogosBibleSoftwareMCP
 ```
 
-### 2. Install dependencies and build
+**2. Install dependencies and build**
 
 ```bash
 cd logos-mcp-server
@@ -65,13 +74,13 @@ npm run build
 cd ..
 ```
 
-### 3. Get a Biblia API key
+**3. Get a Biblia API key**
 
 1. Go to [bibliaapi.com](https://bibliaapi.com/)
 2. Sign up for a free account
 3. Copy your API key
 
-### 4. Create `.mcp.json` in the project root
+**4. Create `.mcp.json` in the project root**
 
 ```json
 {
@@ -87,13 +96,13 @@ cd ..
 }
 ```
 
-### 5. Create `.env` in the project root (optional, for development)
+**5. Create `.env` in the project root (optional, for development)**
 
 ```
 BIBLIA_API_KEY=your_api_key_here
 ```
 
-### 6. Verify it works
+**6. Verify it works**
 
 ```bash
 claude
@@ -101,9 +110,9 @@ claude
 
 Once Claude Code starts, type `/mcp` to check that the "logos" server appears with 33 tools.
 
-## Using with Claude Desktop or Cowork
+#### Using the source build with the Claude desktop app or other MCP clients
 
-The same server can be used with Claude Desktop or other MCP clients. Edit `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`):
+For the Claude desktop app, the extension (Option 1) is easier. To run your own build there instead, or in another MCP client, add the server to the client's configuration. In the Claude app that is `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`):
 
 ```json
 {
@@ -119,7 +128,7 @@ The same server can be used with Claude Desktop or other MCP clients. Edit `clau
 }
 ```
 
-Use an **absolute path** in `args` — relative paths only resolve when the client is launched from the repo root, which is not guaranteed for desktop apps. The same absolute-path rule applies to any MCP client (Claude Code's `.mcp.json` works with relative paths only because it is loaded from the project root).
+Use an **absolute path** in `args`: relative paths only resolve when the client is launched from the repo root, which is not guaranteed for desktop apps. The same absolute-path rule applies to any MCP client (Claude Code's `.mcp.json` works with relative paths only because it is loaded from the project root).
 
 ## Available Tools
 
@@ -286,7 +295,7 @@ Build the desktop extension with `cd logos-mcp-server && npm run extension`. It 
 The MCP server integrates with Logos through four channels:
 
 - **Biblia API** - Retrieves Bible text and search results via the free REST API from Faithlife (same company as Logos)
-- **URL schemes** - Opens passages, resources, guides and Factbook entries in the Logos app using `logosres:` and `logos4:` links (via `open` on macOS, the registered protocol handler on Windows); see [Logos Link Style](#logos-link-style)
+- **URL schemes** - Opens passages, resources, guides and Factbook entries in the Logos app using `logosres:` and `logos4:` links (via `open` on macOS, the registered protocol handler on Windows); see [Link formats](#link-formats)
 - **SQLite databases** - Reads your personal data (notes, highlights, favorites, workflows, reading plans and progress, history, passage lists), the library catalog and its passage coverage, and Logos's history to confirm opens, directly from the Logos local database files (read-only access, never modifies your data)
 - **Screen capture + vision** - Captures Logos windows so AI can read content displayed in the app UI when direct DB text access is unavailable
 
