@@ -17,9 +17,8 @@ describe("windowTitlesAvailable", () => {
 });
 
 describe("uiFollowUpHint", () => {
-  it("suggests confirming with window titles or a screenshot on macOS and Windows", () => {
-    const hint =
-      " Call get_logos_state to confirm what Logos is showing, or capture_panel_screenshot (panel_type: 'bible') to see the results.";
+  it("suggests confirming with window titles on macOS and Windows", () => {
+    const hint = " Call get_logos_state to confirm what Logos is showing.";
     expect(uiFollowUpHint("bible", "darwin")).toBe(hint);
     expect(uiFollowUpHint("bible", "win32")).toBe(hint);
   });
@@ -103,7 +102,7 @@ describe("openConfirmationText", () => {
 
   it("says when Logos recorded nothing but has the location in its history", () => {
     expect(openConfirmationText({ status: "seen_before", visit: guideVisit }, "Exegetical Guide for John 5:14", "guide", "darwin")).toBe(
-      "Sent Exegetical Guide for John 5:14 to Logos. Logos recorded no new visit, which is what happens when that tab is still open: its history already has Exegetical Guide (John 5:14) (last visited 2026-10-15 06:58 UTC), so Logos is most likely showing it. Call get_logos_state to confirm what Logos is showing, or capture_panel_screenshot (panel_type: 'guide') to see the results. If it is not, Logos may be busy; try again once it responds. This only opens the Logos UI on the user's screen — no data is returned to you."
+      "Sent Exegetical Guide for John 5:14 to Logos. Logos recorded no new visit, which is what happens when that tab is still open: its history already has Exegetical Guide (John 5:14) (last visited 2026-10-15 06:58 UTC), so Logos is most likely showing it. Call get_logos_state to confirm what Logos is showing. If it is not, Logos may be busy; try again once it responds. This only opens the Logos UI on the user's screen — no data is returned to you."
     );
   });
 

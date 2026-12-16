@@ -181,7 +181,7 @@ export const BIBLIA_API_BASE = "https://api.biblia.com/v1/bible";
 // LOGOS_DEFAULT_BIBLE (e.g. RVR60, KJV); see get_available_bibles.
 export const DEFAULT_BIBLE = (envSetting("LOGOS_DEFAULT_BIBLE") ?? "LEB").toUpperCase();
 
-// ─── Screenshot Capture ─────────────────────────────────────────────────────
+// ─── Helper scripts ─────────────────────────────────────────────────────────
 
 // Private per-user cache dir (not world-writable /tmp) so a local attacker
 // can't pre-plant a malicious binary or symlink at a predictable path.
@@ -194,11 +194,7 @@ export const HELPER_CACHE_DIR = IS_WINDOWS
   : join(homedir(), "Library", "Caches", "logos-mcp");
 export const WINDOW_HELPER_BIN = join(HELPER_CACHE_DIR, "logos-window-helper");
 export const WINDOW_HELPER_SRC = join(HELPER_CACHE_DIR, "logos-window-helper.m");
-export const WINDOWS_CAPTURE_HELPER = join(HELPER_CACHE_DIR, "capture-logos-window.ps1");
 export const DISPATCH_HELPER = join(HELPER_CACHE_DIR, "dispatch-logos-url.ps1");
-export const SCREENSHOT_TEMP_DIR = HELPER_CACHE_DIR;
-export const DEFAULT_CAPTURE_WAIT_MS = 4000;
-export const MAX_CAPTURE_WAIT_MS = 15000;
 
 // ─── Behavior Toggles ────────────────────────────────────────────────────────
 
@@ -213,4 +209,4 @@ export const RESTORE_FOCUS = !["false", "0", "no", "off"].includes(
 // ─── Server Info ─────────────────────────────────────────────────────────────
 
 export const SERVER_NAME = "logos-bible";
-export const SERVER_VERSION = "1.3.0";
+export const SERVER_VERSION = "1.4.0";

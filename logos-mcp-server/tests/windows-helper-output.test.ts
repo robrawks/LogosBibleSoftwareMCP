@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decodeHelperLines, encodePowerShellCommand } from "../src/services/screenshot-capture.js";
+import { decodeHelperLines, encodePowerShellCommand } from "../src/services/logos-windows.js";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 

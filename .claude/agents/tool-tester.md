@@ -1,6 +1,6 @@
 ---
 name: tool-tester
-description: Systematically test all 33 Logos MCP tools with natural Bible study questions and produce a pass/fail/skip report
+description: Systematically test all 30 Logos MCP tools with natural Bible study questions and produce a pass/fail/skip report
 model: sonnet
 ---
 
@@ -8,7 +8,7 @@ model: sonnet
 
 ## Purpose
 
-Systematically test all 33 Logos MCP tools by asking natural Bible study questions. Produces a pass/fail/skip report.
+Systematically test all 30 Logos MCP tools by asking natural Bible study questions. Produces a pass/fail/skip report.
 
 ---
 
@@ -69,18 +69,15 @@ Call each tool one at a time. Observe the result. Record pass/fail/skip.
 | 19 | "Compare Romans 8:28-30 with Romans 8:29" | `compare_passages` | Returns relationship data |
 | 20 | "What Bible versions are available?" | `get_available_bibles` | Returns version list |
 | 21 | "What types of resources do I have?" | `get_resource_types` | Returns type summary |
-| 22 | "Show me my clippings" | `get_clippings` | Returns clippings (empty OK) |
+| 22 | "Show me my clippings" | `get_clippings` | Returns clippings with titles, notes and tags and no clipped book text (empty OK) |
 | 23 | "Is Logos running, and what is it showing?" | `get_logos_state` | Returns running status with window titles (macOS and Windows) |
-| 24 | "Capture the current Logos window" | `capture_panel_screenshot` | Returns an image (skip if Logos is closed) |
-| 25 | "How far have I read in my books?" | `get_resource_reading_progress` | Returns books with percent read, or "not available" (not an error) |
-| 26 | "What have I been reading in Logos lately?" | `get_reading_history` | Returns recent visits, or "not available" (not an error) |
-| 27 | "Show my passage lists" | `get_passage_lists` | Returns lists with passages, or "not available" (not an error) |
-| 28 | "Which of my commentaries cover John 5:14?" | `find_passage_resources` | Returns resources with IDs, or an empty-result message (not an error) |
-| 29 | "What sermons have I written?" | `get_sermons` | Returns sermons with ids, or "No sermons found" (not an error) |
-| 30 | "Show me the first of those sermons" | `get_sermon` | Returns the sermon as Markdown (skip if test 29 returned none) |
-| 31 | "Read the text of the panel that's open in Logos" | `read_panel_text` | Returns the panel's text: with its citation on macOS, with the panel's book title on Windows (skip if Logos is closed) |
-| 32 | "Read that first commentary at Romans 12:1" | `read_resource_at` | Returns the resource's text at the passage, labelled with that book (skip if Logos is closed or test 14 returned nothing) |
-| 33 | "Lead me through a Socratic study of Psalm 23" | `start_socratic_bible_study` | Returns the study method, opening with the passage (needs neither Logos nor a Biblia key) |
+| 24 | "How far have I read in my books?" | `get_resource_reading_progress` | Returns books with percent read, or "not available" (not an error) |
+| 25 | "What have I been reading in Logos lately?" | `get_reading_history` | Returns recent visits, or "not available" (not an error) |
+| 26 | "Show my passage lists" | `get_passage_lists` | Returns lists with passages, or "not available" (not an error) |
+| 27 | "Which of my commentaries cover John 5:14?" | `find_passage_resources` | Returns resources with IDs, or an empty-result message (not an error) |
+| 28 | "What sermons have I written?" | `get_sermons` | Returns sermons with ids, or "No sermons found" (not an error) |
+| 29 | "Show me the first of those sermons" | `get_sermon` | Returns the sermon as Markdown (skip if test 28 returned none) |
+| 30 | "Lead me through a Socratic study of Psalm 23" | `start_socratic_bible_study` | Returns the study method, opening with the passage (needs neither Logos nor a Biblia key) |
 
 ### Follow-up checks (run after the numbered tests; not counted in the totals)
 
@@ -99,19 +96,18 @@ Call each tool one at a time. Observe the result. Record pass/fail/skip.
 - **Empty results are OK** — for SQLite tools (notes, highlights, favorites, reading progress, history, passage lists, sermons, workflows, catalog, resource types, passage resources), an empty result set is a pass. A "not available on this Logos version" reply is a pass. Only errors count as failures.
 - **Success message = pass** — navigate_passage, open_resource, open_guide, open_factbook, open_word_study and search_all check Logos's history: an "Opened …" or "Logos is already showing …" reply is a pass, "Logos recorded no new visit … most likely showing it" (the tab was still open) is a pass, and "Logos did not confirm" is also a pass when Logos was busy (note it in the report). With no history store they reply "Dispatched to Logos: …", which is a pass. A choice list is a pass for an ambiguous Factbook/Topic Guide name.
 - **Biblia API tools** — for get_bible_text, search_bible, scan_references, compare_passages, get_available_bibles: pass = non-error response with expected data structure
-- **Tests 15 and 32 depend on Test 14** — use a resource ID from the `get_library_catalog` result for `open_resource` and `read_resource_at`. If catalog returned nothing, skip them.
-- **Test 30 depends on Test 29** — use a sermon id from the `get_sermons` result.
-- **Tests 31 and 32** — on macOS they drive the mouse and clipboard and take over the Logos window for a few seconds; on Windows they read through UI Automation and only bring Logos forward briefly when reading more than one screen.
+- **Test 15 depends on Test 14** — use a resource ID from the `get_library_catalog` result for `open_resource`. If catalog returned nothing, skip it.
+- **Test 29 depends on Test 28** — use a sermon id from the `get_sermons` result.
 
 ---
 
 ## Phase 3 — Summary Report
 
-After all 33 tests, produce a summary:
+After all 30 tests, produce a summary:
 
 ```
 === QA Results ===
-PASS: 30/33 tools
+PASS: 27/30 tools
 SKIP: 2 (notes DB missing, workflows DB missing)
 FAIL: 1 (get_reading_progress — unexpected error)
 

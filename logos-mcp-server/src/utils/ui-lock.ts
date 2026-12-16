@@ -1,11 +1,11 @@
 /**
  * ui-lock.ts
  *
- * Serialises every operation that drives the Logos UI (mouse drags, key
- * strokes, `open logos4:` dispatches, window screenshots). MCP clients may
- * invoke tools concurrently; two UI operations interleaving would mix their
- * drags and keystrokes on screen. Not re-entrant: composite operations must
- * take the lock once and call the unlocked internals.
+ * Serialises every operation that drives the Logos UI (`open logos4:`
+ * dispatches and the history check that follows them). MCP clients may
+ * invoke tools concurrently; two opens interleaving could be mistaken for
+ * each other. Not re-entrant: composite operations must take the lock once
+ * and call the unlocked internals.
  */
 
 let tail: Promise<void> = Promise.resolve();

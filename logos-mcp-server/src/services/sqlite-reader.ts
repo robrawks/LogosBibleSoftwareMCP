@@ -405,6 +405,10 @@ export function getReadingProgress(): ReadingProgress {
 
 // ─── Clippings ───────────────────────────────────────────────────────────────
 
+// The clipped excerpt itself (the Content column) is publisher text from a
+// licensed book, so it is never read: only the clipping's title, the user's
+// notes and tags, and where the clipping came from.
+
 export function getClippings(options: {
   resourceId?: string;
   tag?: string;
@@ -414,7 +418,7 @@ export function getClippings(options: {
   try {
     let sql = `
       SELECT c.RowId, c.ResourceId, c.CreatedDate, c.Title as TitleBlob,
-             c.Content as ContentBlob, c.Notes as NotesBlob, c.Tags,
+             c.Notes as NotesBlob, c.Tags,
              cd.Title as CollectionTitle
       FROM Clippings c
       LEFT JOIN ClippingsDocuments cd ON c.DocumentRowId = cd.RowId
@@ -444,7 +448,6 @@ export function getClippings(options: {
       ResourceId: string;
       CreatedDate: string;
       TitleBlob: Buffer;
-      ContentBlob: Buffer;
       NotesBlob: Buffer | null;
       Tags: string | null;
       CollectionTitle: string | null;
@@ -456,7 +459,6 @@ export function getClippings(options: {
       createdDate: r.CreatedDate,
       collectionTitle: r.CollectionTitle,
       title: extractClippingText(decodeLogosBlob(r.TitleBlob)),
-      content: extractClippingText(decodeLogosBlob(r.ContentBlob)),
       notes: extractClippingText(decodeLogosBlob(r.NotesBlob)),
       tags: r.Tags,
     }));

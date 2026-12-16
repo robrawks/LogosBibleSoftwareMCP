@@ -54,49 +54,22 @@ import {
   getReadingProgress,
   getUserNotes,
 } from "./services/sqlite-reader.js";
-import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem, getResourceTitleInfo, getResourceIdsByTitle } from "./services/catalog-reader.js";
-import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
-import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend, waitForHistoryVisit, lastVisitOfResources } from "./services/study-data.js";
-import { readPanelText, readResourcePanelUnlocked, type PanelSelector } from "./services/panel-text.js";
-import {
-  listWindowsPanes,
-  listWindowsPanels,
-  readCautions,
-  openedPanes,
-  frontmostPanes,
-  lastOpenedLine,
-  replacedNote,
-  chooseWindowsPane,
-  readWindowsPane,
-  tabShowsResource,
-  windowsReadHeader,
-  type WindowsPane,
-} from "./services/panel-text-windows.js";
+import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem } from "./services/catalog-reader.js";
+import { getLogosWindowTitles } from "./services/logos-windows.js";
+import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend } from "./services/study-data.js";
 import { withUiLock } from "./utils/ui-lock.js";
 import { openDb } from "./services/db.js";
 import { sqliteEngine } from "./services/sqlite.js";
 import { getSermons, getSermon } from "./services/documents-reader.js";
 import { SOCRATIC_PROMPT_NAME, SOCRATIC_TOOL_NAME, socraticStudyText } from "./prompts/socratic.js";
-import type { CaptureToolType, GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
+import type { GuideTarget, GuideTargetResolution, HistoryTarget, HistoryConfirmation, PassageResource, ReadingPlan, ReadingProgress } from "./types.js";
 
 function text(s: string) {
   return { content: [{ type: "text" as const, text: s }] };
 }
 
-const NO_BOOK_PANEL =
-  "No book panel is open in Logos. Guides and searches have no text to read: open a book or Bible (open_resource, navigate_passage) first.";
-
 function err(s: string) {
   return { content: [{ type: "text" as const, text: s }], isError: true as const };
-}
-
-function image(base64: string, description: string) {
-  return {
-    content: [
-      { type: "image" as const, data: base64, mimeType: "image/png" },
-      { type: "text" as const, text: description },
-    ],
-  };
 }
 
 function json(data: unknown) {
@@ -230,7 +203,7 @@ async function main() {
   // ── 1. navigate_passage ──────────────────────────────────────────────────
   server.tool(
     "navigate_passage",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos, or to position the app before capture_panel_screenshot. Waits several seconds for Logos to confirm the passage opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a Bible passage in the Logos Bible Software UI, in bible_resource_id if given, otherwise in the user's preferred Bible. Provide a reference like 'Genesis 1:1' or 'Romans 8:28-30'. Use to show the user a passage in Logos. Waits several seconds for Logos to confirm the passage opened and reports what it opened.",
     {
       reference: z.string().describe("Bible reference (e.g., 'Genesis 1:1', 'Romans 8:28-30')"),
       bible_resource_id: z.string().optional()
@@ -268,7 +241,7 @@ async function main() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const note = msg.includes("BIBLIA_API_KEY")
-          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights, navigation, and screenshot tools all still work."
+          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights and navigation tools all still work."
           : "";
         return err(`${msg}${note}`);
       }
@@ -292,7 +265,7 @@ async function main() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const note = msg.includes("BIBLIA_API_KEY")
-          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights, navigation, and screenshot tools all still work."
+          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights and navigation tools all still work."
           : "";
         return err(`${msg}${note}`);
       }
@@ -325,7 +298,7 @@ async function main() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const note = msg.includes("BIBLIA_API_KEY")
-          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights, navigation, and screenshot tools all still work."
+          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights and navigation tools all still work."
           : "";
         return err(`${msg}${note}`);
       }
@@ -382,7 +355,7 @@ async function main() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const note = msg.includes("BIBLIA_API_KEY")
-          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights, navigation, and screenshot tools all still work."
+          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights and navigation tools all still work."
           : "";
         return err(`${msg}${note}`);
       }
@@ -473,7 +446,7 @@ async function main() {
   // ── 8. get_clippings ─────────────────────────────────────────────────────
   server.tool(
     "get_clippings",
-    "Read the user's saved clippings from Logos (excerpt text from resources the user clipped). Returns clipping titles, excerpt content, source resource, collection, tags, and notes.",
+    "List the user's saved clippings in Logos: each clipping's title, source resource ID, collection, tags and the user's own notes. The clipped excerpt itself is book text licensed to Logos and is not returned; open the source in Logos to read it.",
     {
       resource_id: z.string().optional().describe("Filter by resource ID"),
       tag: z.string().optional().describe("Filter by clipping tag text (partial match)"),
@@ -497,11 +470,10 @@ async function main() {
 
       const lines = clippings.map((c) => {
         const heading = c.title ? `**${c.title}**` : `**${c.resourceId}**`;
-        const content = c.content ?? "(no content)";
         const source = `Source: ${c.resourceId}${c.collectionTitle ? ` | Collection: ${c.collectionTitle}` : ""}`;
         const tags = c.tags ? `Tags: ${c.tags}` : null;
         const notes = c.notes ? `Notes: ${c.notes}` : null;
-        return [heading, content, source, tags, notes].filter(Boolean).join("\n");
+        return [heading, source, tags, notes].filter(Boolean).join("\n");
       });
 
       return text(`Found ${clippings.length} clippings:\n\n${lines.join("\n\n---\n\n")}`);
@@ -698,7 +670,7 @@ async function main() {
   // ── 15. open_resource ─────────────────────────────────────────────────────
   server.tool(
     "open_resource",
-    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a specific resource (commentary, lexicon, etc.) in Logos, optionally at a Bible passage. Use to show the user a resource, or to position Logos before capture_panel_screenshot. Waits several seconds for Logos to confirm the resource opened and reports what it opened.",
+    "SIDE EFFECT ONLY — opens the Logos UI on screen; returns no data. Open a specific resource (commentary, lexicon, etc.) in Logos, optionally at a Bible passage. Use to show the user a resource in Logos. Waits several seconds for Logos to confirm the resource opened and reports what it opened.",
     {
       resource_id: z.string().describe("Resource ID from the library catalog (e.g., 'LLS:CLVNCOMM')"),
       reference: z.string().optional().describe("Bible reference to navigate to within the resource (e.g., 'Romans 12:1')"),
@@ -777,43 +749,6 @@ async function main() {
     }
   );
 
-  // ── 25. read_panel_text ───────────────────────────────────────────────────
-  server.tool(
-    "read_panel_text",
-    "Read the TEXT of a book panel open in Logos (commentary, lexicon, book, Bible). Returns real text, not an image — prefer this over capture_panel_screenshot when you need to quote or analyze content. Typical flow: open_resource (or navigate_passage) → read_panel_text. Use `pages` to scroll and read several screens in one call. Guides and searches have no text to read. On Windows it reads the panel through the accessibility interface, with no mouse or clipboard, even while Logos is behind other windows or minimized; the reply names the book from the panel's tab and lists the other panels showing; reading more than one screen brings Logos forward for a moment to page, then hands focus back. On macOS it drag-selects the visible text, copies it and returns the clipboard plus the citation Logos attaches (title, editor, publisher, year, pages); it moves the mouse and takes focus for a few seconds, and the Logos window must not be covered by other windows.",
-    {
-      pages: z.number().int().min(1).max(20).optional().describe("How many screens to read, pressing Page Down between them (default: 1)"),
-      wait_ms: z.number().int().min(0).max(15000).optional().describe("Milliseconds to wait before reading, e.g. after open_resource (default: 0)"),
-      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Which panel to read when several are open side by side: 'left', 'right', 'largest' or a 1-based index from the left (default: 'largest' on macOS; the first panel on Windows)"),
-    },
-    async ({ pages, wait_ms, panel }) => {
-      if (!(await isLogosRunning())) return err("Logos is not running. Launch Logos first.");
-      try {
-        if (wait_ms) await new Promise((r) => setTimeout(r, wait_ms));
-        if (process.platform === "win32") {
-          const read = await withUiLock(async () => {
-            const panes = await listWindowsPanes();
-            const pane = chooseWindowsPane(panes, panel as PanelSelector | undefined);
-            if (!pane) throw new Error(NO_BOOK_PANEL);
-            return readWindowsPane(panes, pane, pages ?? 1);
-          });
-          // When the panel's navigation box gave no location, say where its book
-          // was last opened, from Logos's history.
-          const title = read.pane.tab.split(" | ")[0];
-          const line = read.startLocation ? null : lastOpenedLine(lastVisitOfResources(getResourceIdsByTitle(title)));
-          return text(windowsReadHeader(read, "Read", line ? [line] : []) + read.text);
-        }
-        const result = await readPanelText(pages ?? 1, panel ?? "largest");
-        const cite = Object.entries(result.citation).map(([k, v]) => `${k}: ${v}`).join(" · ");
-        const short = result.pages < result.requestedPages ? ` (requested ${result.requestedPages}; the rest came back empty)` : "";
-        const header = `Read ${result.pages} screen(s)${short} from Logos window "${result.window}"${cite ? `\nCitation — ${cite}` : ""}\n\n`;
-        return text(header + result.text);
-      } catch (e) {
-        return err(e instanceof Error ? e.message : String(e));
-      }
-    }
-  );
-
   // ── 26. get_sermons ───────────────────────────────────────────────────────
   server.tool(
     "get_sermons",
@@ -874,99 +809,10 @@ async function main() {
     }
   );
 
-  // ── 30. read_resource_at ──────────────────────────────────────────────────
-  server.tool(
-    "read_resource_at",
-    "ONE-STEP READ: open a Logos resource (commentary, lexicon, book) at a Bible passage and return its TEXT. Combines open_resource + read_panel_text, reading screen by screen with overlaps removed. Get resource_id from get_library_catalog. Spanish or English references accepted ('1 Corintios 1:4', 'Romans 8'). On Windows it waits until a panel's tab shows the requested book and reads that panel through the accessibility interface (no mouse or clipboard; Logos comes forward for a moment while paging); if no panel shows the book it says so instead of returning another book's text. On macOS it waits, then drag-selects and copies the panels, largest first, and reads the one whose copied citation names the requested book, with that citation; if none does it says so instead of returning another book's text; it takes over mouse/keyboard for a few seconds and the Logos window must be visible.",
-    {
-      resource_id: z.string().describe("Logos resource ID (e.g. 'LLS:CMNTRBBLCDVNTST6')"),
-      reference: z.string().optional().describe("Bible reference to open at, e.g. '1 Corintios 1:4-9'"),
-      pages: z.number().int().min(1).max(20).optional().describe("Screens to read (default: 3)"),
-      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Panel to read if several are open. macOS: by default the panels are tried largest first and the one whose copied citation names the book is read; pass a panel to read that one regardless (a different book in its citation gives a caution). Windows: chooses among the panels showing the resource (default: the first)."),
-      wait_ms: z.number().int().min(500).max(15000).optional().describe("macOS: wait after opening before reading (default: 2500). Windows: the longest to wait for a panel to show the resource (default: 8000)."),
-    },
-    async ({ resource_id, reference, pages, panel, wait_ms }) => {
-      const problem = resourceIdProblem(resource_id);
-      if (problem) return err(problem);
-      if (!(await isLogosRunning())) return err("Logos is not running. Launch Logos first.");
-      if (process.platform === "win32") {
-        const resource = getResourceTitleInfo(resource_id);
-        if (!resource) return err(`${resource_id} is not in the library catalog, so its panel cannot be recognised.`);
-        try {
-          const read = await withUiLock(async () => {
-            const target: HistoryTarget = { kind: "resource", resourceId: resource_id, reference };
-            const before = snapshotHistory(target);
-            // The panels as they were, to tell which one the link opens or moves.
-            const panesBefore = (await listWindowsPanels()).panes;
-            const opened = await launchLogosUrl(() => buildResourceUrl(resource_id, reference));
-            if (!opened.success) throw new Error(`Failed to open resource: ${opened.error ?? "unknown error"}`);
-            // Wait for Logos to record the visit (or to say it was already there),
-            // then for a panel showing the book that the link opened or moved.
-            const confirmation = await waitForHistoryVisit(target, before);
-            const deadline = Date.now() + (wait_ms ?? 8000);
-            let panes: WindowsPane[] = [];
-            let tabs: string[] = [];
-            let showing: WindowsPane[] = [];
-            let changed: WindowsPane[] = [];
-            for (;;) {
-              ({ panes, tabs } = await listWindowsPanels());
-              showing = panes.filter((p) => tabShowsResource(p.tab, resource));
-              changed = openedPanes(panesBefore, showing);
-              if (changed.length > 0) break;
-              // Already at that place: Logos changes nothing, so stop waiting.
-              if (showing.length > 0 && confirmation.status === "already_open") break;
-              if (Date.now() >= deadline) break;
-              await new Promise((r) => setTimeout(r, 500));
-            }
-            if (showing.length === 0) {
-              const open = panes.length ? ` Panels showing: ${panes.map((p) => `"${p.tab}"`).join("; ")}.` : "";
-              throw new Error(`Logos did not show "${resource.title}" in a book panel, so nothing was read.${open}`);
-            }
-            const candidates = changed.length > 0 ? changed : frontmostPanes(showing);
-            const pane = chooseWindowsPane(candidates, panel as PanelSelector | undefined) as WindowsPane;
-            const result = await readWindowsPane(panes, pane, pages ?? 3);
-            const cautions = readCautions(confirmation.status, tabs, resource, changed.length > 0);
-            const replaced = replacedNote(panesBefore, pane);
-            if (replaced) cautions.unshift(replaced);
-            if (changed.length === 0 && showing.length > 1) {
-              cautions.push(`Caution: ${showing.length} panels show this book and the link changed none of them, so this is the one in the frontmost Logos window and may not be at the requested place.`);
-            }
-            return { result, cautions };
-          });
-          const lead = `${resource.title} (${resource_id})${reference ? ` @ ${reference}` : ""}`;
-          const cautions = read.cautions.length ? `${read.cautions.join("\n")}\n` : "";
-          return text(windowsReadHeader(read.result, lead) + cautions + read.result.text);
-        } catch (e) {
-          return err(e instanceof Error ? e.message : String(e));
-        }
-      }
-      const wanted = getResourceTitleInfo(resource_id);
-      if (!wanted) return err(`${resource_id} is not in the library catalog, so its panel cannot be recognised.`);
-      try {
-        // One lock for the whole open → wait → read sequence so no other UI
-        // tool can change the panel in between.
-        const read = await withUiLock(async () => {
-          const opened = await launchLogosUrl(() => buildResourceUrl(resource_id, reference));
-          if (!opened.success) throw new Error(`Failed to open resource: ${opened.error ?? "unknown error"}`);
-          await new Promise((r) => setTimeout(r, wait_ms ?? 2500));
-          return readResourcePanelUnlocked(pages ?? 3, wanted, panel as PanelSelector | undefined);
-        });
-        const { result } = read;
-        const cite = Object.entries(result.citation).map(([k, v]) => `${k}: ${v}`).join(" · ");
-        const short = result.pages < result.requestedPages ? ` (requested ${result.requestedPages}; the rest came back empty — end of the article or the panel lost focus)` : "";
-        const cautions = read.cautions.length ? `\n${read.cautions.join("\n")}` : "";
-        const header = `${wanted.title} (${resource_id})${reference ? ` @ ${reference}` : ""} — ${result.pages} screen(s)${short}\nPanel: ${read.panel}${cite ? `\nCitation — ${cite}` : ""}${cautions}\n\n`;
-        return text(header + result.text);
-      } catch (e) {
-        return err(e instanceof Error ? e.message : String(e));
-      }
-    }
-  );
-
   // ── 18. get_logos_state ───────────────────────────────────────────────────
   server.tool(
     "get_logos_state",
-    "Check what Logos Bible Software is currently showing: whether the app is running and the titles of its open windows (macOS and Windows). Returns text. Use after navigate/open tools to confirm navigation happened, or before them to check Logos is ready. Cheap and fast — prefer this over capture_panel_screenshot when window titles are enough.",
+    "Check what Logos Bible Software is currently showing: whether the app is running and the titles of its open windows (macOS and Windows). Returns text. Use after navigate/open tools to confirm navigation happened, or before them to check Logos is ready. Cheap and fast.",
     {},
     async () => {
       const running = await isLogosRunning();
@@ -994,7 +840,7 @@ async function main() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const note = msg.includes("BIBLIA_API_KEY")
-          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights, navigation, and screenshot tools all still work."
+          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights and navigation tools all still work."
           : "";
         return err(`${msg}${note}`);
       }
@@ -1023,7 +869,7 @@ async function main() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const note = msg.includes("BIBLIA_API_KEY")
-          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights, navigation, and screenshot tools all still work."
+          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights and navigation tools all still work."
           : "";
         return err(`${msg}${note}`);
       }
@@ -1049,7 +895,7 @@ async function main() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const note = msg.includes("BIBLIA_API_KEY")
-          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights, navigation, and screenshot tools all still work."
+          ? "\n\nNote: only the Biblia-backed Bible-text tools need this key — the Logos library, notes, highlights and navigation tools all still work."
           : "";
         return err(`${msg}${note}`);
       }
@@ -1077,49 +923,6 @@ async function main() {
         const msg = e instanceof Error ? e.message : String(e);
         return err(`Library catalog error: ${msg}`);
       }
-    }
-  );
-
-  // ── 23. capture_panel_screenshot ──────────────────────────────────────────
-  server.tool(
-    "capture_panel_screenshot",
-    "macOS and Windows. Navigate Logos to a passage/resource and capture a screenshot of the window. Returns the screenshot as an image for the LLM to read with vision. Useful for reading Bible text, commentaries, and other content that is only available in the Logos UI.",
-    {
-      panel_type: z.enum(["bible", "factbook", "wordstudy", "guide", "search", "searchall", "resource"])
-        .describe("Type of Logos panel to capture"),
-      reference: z.string().optional()
-        .describe("Bible reference, topic, word, or search query depending on panel_type (for a guide: a Bible reference, or a topic name for Topic Guide)"),
-      guide_type: z.string().optional()
-        .describe("Guide template name (required when panel_type is 'guide', e.g., 'Exegetical Guide')"),
-      resource_id: z.string().optional()
-        .describe("Resource ID from the library catalog (required when panel_type is 'resource')"),
-      wait_ms: z.number().optional()
-        .describe("Milliseconds to wait for content to render (default: 4000, max: 15000)"),
-      max_width: z.number().int().optional()
-        .describe("Max image width in px before base64 encoding (default 1400). Lower = fewer tokens."),
-    },
-    async ({ panel_type, reference, guide_type, resource_id, wait_ms, max_width }) => {
-      if (panel_type === "resource" && resource_id) {
-        const problem = resourceIdProblem(resource_id);
-        if (problem) return err(problem);
-      }
-      const result = await captureLogosPanel(panel_type as CaptureToolType, {
-        reference,
-        guideType: guide_type,
-        resourceId: resource_id,
-        waitMs: wait_ms,
-        maxWidth: max_width,
-      });
-
-      if (!result.success || !result.imageBase64) {
-        return err(result.error ?? "Screenshot capture failed");
-      }
-
-      const desc = result.description ?? `Logos ${panel_type} screenshot`;
-      const boundsInfo = result.bounds
-        ? ` (${result.bounds.width}x${result.bounds.height})`
-        : "";
-      return image(result.imageBase64, `${desc}${boundsInfo}`);
     }
   );
 
