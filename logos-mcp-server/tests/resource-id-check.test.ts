@@ -69,8 +69,6 @@ describe("tools that open a resource refuse an unknown ID", () => {
   it.each([
     ["open_resource", { resource_id: "LLS:SWETEREV", reference: "Revelation 13:1" }],
     ["navigate_passage", { reference: "Revelation 13:1", bible_resource_id: "LLS:SWETEREV" }],
-    ["capture_panel_screenshot", { panel_type: "resource", resource_id: "LLS:SWETEREV", reference: "Revelation 13:1" }],
-    ["read_resource_at", { resource_id: "LLS:SWETEREV", reference: "Revelation 13:1" }],
   ])("%s", async (tool, args) => {
     const result = await callTool(client, tool, args);
     expect(result.isError).toBe(true);

@@ -1,11 +1,11 @@
 import type { CaptureToolType, HistoryConfirmation, HistoryVisit, KnowledgeEntry } from "../types.js";
 
-// Window titles and screenshots come from a compiled helper on macOS (design
-// doc F15) and from PowerShell helpers on Windows. Elsewhere there is nothing
-// to confirm with, so messages must not suggest those tools.
+// Window titles come from a compiled helper on macOS (design doc F15) and
+// from a PowerShell helper on Windows. Elsewhere there is nothing to confirm
+// with, so messages must not suggest get_logos_state.
 
 /**
- * Whether window titles (and so confirming or capturing the UI) are available.
+ * Whether window titles (and so confirming what the UI shows) are available.
  *
  * @param platform - Platform to decide for; defaults to the running one.
  * @returns True on macOS and Windows.
@@ -29,7 +29,9 @@ export function uiFollowUpHint(
   platform: NodeJS.Platform = process.platform
 ): string {
   if (!windowTitlesAvailable(platform)) return "";
-  return ` Call get_logos_state to confirm what Logos is showing, or capture_panel_screenshot (panel_type: '${panelType}') to see the results.`;
+  // panelType is kept for callers; the hint no longer depends on it.
+  void panelType;
+  return " Call get_logos_state to confirm what Logos is showing.";
 }
 
 /**

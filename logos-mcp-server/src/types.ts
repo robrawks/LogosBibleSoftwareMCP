@@ -140,7 +140,6 @@ export interface ClippingResult {
   createdDate: string;
   collectionTitle: string | null;
   title: string | null;
-  content: string | null;
   notes: string | null;
   tags: string | null;
 }
@@ -350,7 +349,7 @@ export interface BibleInfo {
   publishers: string[];
 }
 
-// ─── Screenshot / Window Types ───────────────────────────────────────────────
+// ─── Window and Panel Types ──────────────────────────────────────────────────
 
 export interface LogosWindow {
   windowID: number;
@@ -363,14 +362,7 @@ export interface LogosWindow {
   layer: number;
 }
 
-export interface ScreenshotResult {
-  success: boolean;
-  imageBase64?: string;
-  description?: string;
-  bounds?: { x: number; y: number; width: number; height: number };
-  error?: string;
-}
-
+/** The kind of Logos panel a link opens; picks the follow-up hint text. */
 export type CaptureToolType =
   | "bible"
   | "factbook"

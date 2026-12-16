@@ -4,7 +4,7 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that c
 
 ## What This Does
 
-- **33 MCP tools** that let Claude read Bible text, search Scripture, navigate Logos, access your notes/highlights/favorites/clippings, check reading plans and per-book progress, browse your reading history and passage lists, read your Sermon Builder sermons, explore word studies and factbook entries, search your library catalog, find which of your books cover a passage, open commentaries and lexicons, run cross-resource searches, capture Logos panels for vision reading, read the text of open books (macOS and Windows), check what Logos is showing, and diagnose environment issues
+- **30 MCP tools** that let Claude read Bible text, search Scripture, navigate Logos, access your notes/highlights/favorites/clippings, check reading plans and per-book progress, browse your reading history and passage lists, read your Sermon Builder sermons, explore word studies and factbook entries, search your library catalog, find which of your books cover a passage, open commentaries and lexicons, run cross-resource searches, check what Logos is showing, and diagnose environment issues
 - **A Socratic Bible Study agent** that guides you through Scripture using questions (not lectures), welcoming any denominational background, with four questioning layers: Observation, Interpretation, Correlation, and Application
 - **A QA Tool Tester agent** that systematically exercises all tools and produces a pass/fail/skip report
 
@@ -28,7 +28,7 @@ The extension works in both of the Claude app's tabs, Claude and Code. Claude Co
 **About the warning.** Before installing, Claude says: "Installing will grant this extension access to everything on your computer. Any developer information shown has not been verified by Anthropic. Ensure you trust the source of this extension before installation." Claude shows this for every extension installed from a file. An extension is a program that runs on your computer with your own permissions, the same as any program you install, and the extension format has no way to ask for less. Anthropic has not reviewed this one. What it does with that access:
 
 - reads Logos's own data files, and never changes them;
-- opens passages, guides and searches in Logos, and takes a picture of the Logos window when asked for a screenshot;
+- opens passages, guides and searches in Logos, and reads the titles of Logos's open windows;
 - sends Bible text lookups and searches to the Biblia web service, with your API key. Nothing from your notes, highlights or library is sent anywhere;
 - keeps a few small helper scripts in its own cache folder.
 
@@ -53,8 +53,8 @@ This is the recommended path for Claude Code run from a terminal, which does not
 | **Node.js** | v20+ (better-sqlite3 12 no longer supports Node 18). On v22.13 or later the server can also read Logos's databases with Node's built-in SQLite, so it keeps working when the `better-sqlite3` add-on cannot be installed or built |
 | **Claude Code** | Anthropic's CLI tool ([install guide](https://docs.anthropic.com/en/docs/claude-code)) |
 | **Biblia API Key** | Free key from [bibliaapi.com](https://bibliaapi.com/) |
-| **Xcode Command Line Tools** | macOS only: `clang` is required to compile the window-capture helper used by `capture_panel_screenshot` (install: `xcode-select --install`) |
-| **macOS permissions** | Screen Recording permission for your terminal app (System Settings → Privacy & Security → Screen Recording) is required for screenshots; Automation/Accessibility permission is prompted on first AppleScript use (detecting whether Logos is running) |
+| **Xcode Command Line Tools** | macOS only: `clang` is required to compile the small helper that lists Logos's window titles for `get_logos_state` (install: `xcode-select --install`) |
+| **macOS permissions** | Screen Recording permission for your terminal app (System Settings → Privacy & Security → Screen Recording) lets `get_logos_state` read Logos's window titles (macOS only shows window names to apps with it; nothing is recorded); Automation/Accessibility permission is prompted on first AppleScript use (detecting whether Logos is running) |
 
 #### Setup
 
@@ -108,7 +108,7 @@ BIBLIA_API_KEY=your_api_key_here
 claude
 ```
 
-Once Claude Code starts, type `/mcp` to check that the "logos" server appears with 33 tools.
+Once Claude Code starts, type `/mcp` to check that the "logos" server appears with 30 tools.
 
 #### Using the source build with the Claude desktop app or other MCP clients
 
@@ -153,9 +153,6 @@ Tools that open things in the Logos desktop app
 | `open_resource` | Opens a specific commentary, lexicon, or other resource in Logos at a passage, and confirms it opened |
 | `open_guide` | Opens a Passage Guide or Exegetical Guide for a passage, or a Topic Guide for a topic, and confirms it opened |
 | `get_logos_state` | Checks whether Logos is running and lists its open window titles (macOS and Windows) |
-| `capture_panel_screenshot` | Navigates Logos and captures the window as an image for AI vision (macOS and Windows) |
-| `read_panel_text` | Reads the text of an open book panel (macOS and Windows; see [Reading resource text](#reading-resource-text)) |
-| `read_resource_at` | Opens a resource at a passage and returns its text in one step (macOS and Windows) |
 
 **How opens are confirmed.** `navigate_passage`, `open_resource`, `open_guide`, `open_factbook`, `open_word_study` and `search_all` watch Logos's own history (`history.db`) after sending the link. The reply says the item opened, that Logos was already showing it, that Logos recorded nothing but visited that location within the last day (its tab is most likely still open: Logos records no visit when it switches to an open tab; where the window title names it, the reply says Logos is showing it), or that Logos did not confirm it (usually because Logos is busy). On macOS a link that is not confirmed is sent once more, which fills in a guide that opened as an empty tab on the first try. On a Logos version without `history.db`, they report that the link was sent, as before.
 
@@ -187,7 +184,7 @@ Tools for accessing your notes, highlights, favorites, reading plans and history
 |------|-------------|
 | `get_user_notes` | Reads your study notes from Logos |
 | `get_user_highlights` | Reads your highlights: style, resource, the passage covered, and date |
-| `get_clippings` | Reads your saved clippings (excerpt text you clipped from resources) |
+| `get_clippings` | Lists your saved clippings: title, source resource, collection, tags and your own notes (not the clipped book text) |
 | `get_favorites` | Lists your saved favorites/bookmarks |
 | `get_reading_progress` | Shows your reading plans: sessions read, next reading, days behind schedule |
 | `get_resource_reading_progress` | Shows how far you've read in each book (percent, last read) |
@@ -251,14 +248,14 @@ LogosBibleSoftwareMCP/
 ├── .claude/
 │   └── agents/
 │       ├── socratic-bible-study.md    # Socratic agent definition
-│       └── tool-tester.md            # QA agent for testing all 33 tools
+│       └── tool-tester.md            # QA agent for testing all 30 tools
 ├── .mcp.json                          # MCP server config (you create this)
 ├── .env                               # API key (you create this)
 ├── logos-mcp-server/
 │   ├── package.json
 │   ├── tsconfig.json
 │   ├── src/
-│   │   ├── index.ts                   # MCP server entry point (33 tools)
+│   │   ├── index.ts                   # MCP server entry point (30 tools)
 │   │   ├── cli.ts                     # Diagnose CLI entry point
 │   │   ├── config.ts                  # Paths, API config, constants
 │   │   ├── types.ts                   # Shared TypeScript types
@@ -274,9 +271,7 @@ LogosBibleSoftwareMCP/
 │   │   │   ├── sqlite-reader.ts       # Read-only Logos SQLite access
 │   │   │   ├── study-data.ts          # Reading plans, progress, history, passage lists
 │   │   │   ├── catalog-reader.ts      # Library catalog search and passage coverage (catalog.db)
-│   │   │   ├── panel-text.ts          # Reading panel text on macOS (drag, copy)
-│   │   │   ├── panel-text-windows.ts  # Reading panel text on Windows (UI Automation)
-│   │   │   └── screenshot-capture.ts  # Window capture and titles (macOS and Windows)
+│   │   │   └── logos-windows.ts       # Logos window titles (macOS and Windows)
 │   │   ├── prompts/                   # The Socratic study method, generated from the agent file (npm run sync-study)
 │   │   └── utils/                     # clippings.ts (blob decoding), output.ts (json format), strip-markup.ts, tool-text.ts
 │   ├── tests/                         # Vitest suite; helpers/ builds fixture databases and runs the server over stdio
@@ -292,12 +287,11 @@ Build the desktop extension with `cd logos-mcp-server && npm run extension`. It 
 
 ## How It Works
 
-The MCP server integrates with Logos through four channels:
+The MCP server integrates with Logos through three channels:
 
 - **Biblia API** - Retrieves Bible text and search results via the free REST API from Faithlife (same company as Logos)
 - **URL schemes** - Opens passages, resources, guides and Factbook entries in the Logos app using `logosres:` and `logos4:` links (via `open` on macOS, the registered protocol handler on Windows); see [Link formats](#link-formats)
 - **SQLite databases** - Reads your personal data (notes, highlights, favorites, workflows, reading plans and progress, history, passage lists), the library catalog and its passage coverage, and Logos's history to confirm opens, directly from the Logos local database files (read-only access, never modifies your data)
-- **Screen capture + vision** - Captures Logos windows so AI can read content displayed in the app UI when direct DB text access is unavailable
 
 ## Logos Data Path
 
@@ -309,15 +303,9 @@ Windows:  %LOCALAPPDATA%\Logos\Documents\<instance-id>\
 ```
 
 Verbum installs are detected automatically when no Logos directory exists (`%LOCALAPPDATA%\Verbum` on Windows, `~/Library/Application Support/Verbum` on macOS).
-### Reading resource text
+### Book text
 
-Logos resource files are encrypted, so text is read from the app itself. The two platforms do it differently.
-
-**Windows.** Each book panel offers its text to screen readers through UI Automation, so `read_panel_text` reads it directly: no mouse, keyboard or clipboard, and it works while Logos is behind other windows or minimized. The reply names the book from the panel's tab, gives its location from the panel's navigation box ("Revelation 13:1", or "Volume 2, Page 85" in a book without Bible references) and, when the locator bar is shown, the part of the book ("G › Galatia › I. Galatia Proper"), says which pane it is when a tab shows several books side by side, and lists the other panels showing. With `pages` above 1 it brings Logos forward for a moment, pages with Page Down and hands focus back (set `LOGOS_RESTORE_FOCUS=false` to leave Logos in front); a minimized window can only be read one screen at a time. `read_resource_at` opens the resource, waits until a panel's tab shows it, and reads the panel the link opened or moved (with the same book open in two windows, not the copy left at the old place); if none shows it, it says so rather than read another book, and when the book replaced another in its panel, the reply says which. Guides and searches are web pages inside Logos and expose no text. `LOGOS_PAGE_WAIT_MS` (default 900) is the wait after each Page Down. Two open books with the same title cannot be told apart by their tabs.
-
-**macOS.** The reader panel exposes no accessibility tree there, so `read_panel_text` drag-selects the visible panel, copies it and returns the text plus the citation Logos attaches; `pages` scrolls and reads several screens (overlaps removed). `read_resource_at` does the whole thing in one call: open a resource at a passage, wait, then try the panels largest first and read the one whose copied citation names the requested book (Logos exposes no panel titles on macOS, so the citation is the only check); if none does, it says so rather than return another book's text, and if Logos copies without a citation it reads the largest panel with a caution. Every "opens the Logos UI" tool (navigate_passage, open_resource, open_guide, search_all, open_word_study, open_factbook) can be followed by `read_panel_text` to get what it opened as text. Requires Accessibility permission for the host app and an uncovered Logos window.
-
-**Calibration.** The text area is located by fixed offsets from the panel edges (defaults measured on Logos v48: 165 px from the top for tab bar + toolbar + locator bar, 20 left, 40 right for the scrollbar, 10 bottom). If reads come back empty or start with toolbar labels — a different Logos version, hidden locator bar, larger UI scale — set `LOGOS_PANEL_TEXT_OFFSETS="top,left,right,bottom"` in the server `env` (e.g. `"130,20,40,10"`). `LOGOS_SIDEBAR_WIDTH` (default 60) is the icon sidebar skipped when no panel window can be told apart from the main window. Run with `LOGOS_DEBUG=1` to see the drag rectangle actually used.
+The server does not read or return the text of your licensed Logos books. Logos's resource files are encrypted, and version 1.4.0 removed the tools that read book text from the app's window or took screenshots of it, at Logos's request. To read a book, open it in Logos with `open_resource` or `navigate_passage`. `get_clippings` lists your clippings' titles, notes and tags, but not the excerpt you clipped.
 
 ### Your own Logos documents
 
@@ -353,7 +341,7 @@ Each Logos install uses a randomly named instance directory (e.g. `a3wo155q.w14`
 
 ### Focus behavior on Windows
 
-On Windows, Logos/Verbum brings itself to the foreground every time a navigation command is dispatched. By default the server hands focus back to the window you were working in about a second later, so navigation and screenshot tools can run while you keep working (the Logos window still flashes briefly — that activation can't be suppressed). If you prefer the stock behavior where Logos comes to the foreground and stays there, set:
+On Windows, Logos/Verbum brings itself to the foreground every time a navigation command is dispatched. By default the server hands focus back to the window you were working in about a second later, so navigation tools can run while you keep working (the Logos window still flashes briefly — that activation can't be suppressed). If you prefer the stock behavior where Logos comes to the foreground and stays there, set:
 
 ```json
 "env": {
@@ -365,12 +353,11 @@ The `diagnose` tool reports which mode is active. This setting has no effect on 
 
 ### Windows requirements & limitations
 
-The Windows navigation, screenshot, and window-title support works out of the box for a normal desktop user — Windows 10/11 (which current Logos/Verbum requires anyway), no admin rights, and no permission prompts (Windows has no equivalent of macOS's Screen Recording consent). The helpers target Windows PowerShell 5.1, which ships with every Windows 10/11 install. Known limitations:
+The Windows navigation and window-title support works out of the box for a normal desktop user — Windows 10/11 (which current Logos/Verbum requires anyway), no admin rights, and no permission prompts (Windows has no equivalent of macOS's Screen Recording consent). The helpers target Windows PowerShell 5.1, which ships with every Windows 10/11 install. Known limitations:
 
-- **Managed/corporate machines**: a Group Policy–enforced PowerShell execution policy, or WDAC/AppLocker constrained language mode, blocks the helper scripts (they compile small C# shims via `Add-Type`). Navigation still works — dispatch falls back to `rundll32` without focus restore — but `capture_panel_screenshot` and window titles will fail.
-- **Elevation mismatch**: if Logos/Verbum runs "as administrator" while the MCP server does not, Windows UIPI blocks both window capture and focus restore toward the elevated window. Run both at the same elevation (normally, neither elevated).
+- **Managed/corporate machines**: a Group Policy–enforced PowerShell execution policy, or WDAC/AppLocker constrained language mode, blocks the helper scripts (they compile small C# shims via `Add-Type`). Navigation still works — dispatch falls back to `rundll32` without focus restore — but window titles will fail.
+- **Elevation mismatch**: if Logos/Verbum runs "as administrator" while the MCP server does not, Windows UIPI blocks focus restore toward the elevated window. Run both at the same elevation (normally, neither elevated).
 - **Interactive session required**: running the server from a service, scheduled task, or SSH session that has no access to the interactive desktop cannot see or manipulate windows.
-- **Minimized window**: a minimized Logos window cannot be captured; the tool returns an explicit error asking for the window to be restored (un-minimized) first.
 
 ## Link formats
 
@@ -407,7 +394,7 @@ The `passage` filter of `get_user_notes` and `get_user_highlights` matches on th
 
 **"No SQLite engine could be loaded"** - The server reads Logos's databases with `better-sqlite3` when that add-on loads, and otherwise with the SQLite built into Node 22.13 and later. This error means neither is available: update Node, or run `npm rebuild better-sqlite3` in `logos-mcp-server`. The `diagnose` tool reports which engine and Node version are in use.
 
-**Screenshot tool fails** - Check that your terminal app has Screen Recording permission (System Settings → Privacy & Security → Screen Recording) and that Xcode Command Line Tools are installed (`xcode-select --install`).
+**`get_logos_state` shows no window titles on macOS** - Check that your terminal app has Screen Recording permission (System Settings → Privacy & Security → Screen Recording) and that Xcode Command Line Tools are installed (`xcode-select --install`).
 
 **Tools don't appear in `/mcp`** - Restart Claude Code. The MCP server is loaded at startup from `.mcp.json`.
 
@@ -415,14 +402,13 @@ The `passage` filter of `get_user_notes` and `get_user_highlights` matches on th
 
 **"Logos's lookup table was not found"** - `open_factbook` and Topic Guides find entries in `AutoComplete.db`, which Logos builds when it first runs. Open Logos once and let it finish starting, or pass a knowledge-base ID such as `bk.#Moses` directly.
 
-**Book content is encrypted in local resource files** - Use `capture_panel_screenshot` to let AI read what is visible in Logos, and use `get_clippings` for text you've explicitly clipped/highlighted.
-
 ## Limitations
 
 - **Word study** - `open_word_study` studies the word exactly as given (`lemma=lbs/<el|he|en>/<word>`): Greek and Hebrew must be in their own script, and a transliteration such as `agape` is studied as an English word. Verified on Verbum 55 (Windows). Other forms (`ref=` with `g:agape`, `q=g:agape`, `lemma.lbs/grc/ἀγάπη`, `en:healing`) open the guide empty on Logos 54.
 - **Bible and Books search** - `search_all` with `kind: "bible"` or `"books"` reuses the resource scope last chosen in that Logos search tab, so results may be limited to it.
 - **Sermon Starter Guide** - opens via link, but without the requested theme: Logos ignores the subject in the link.
-- **Windows** - Every tool works on Windows. `read_panel_text` and `read_resource_at` read book panels through UI Automation instead of the mouse and clipboard used on macOS; see [Reading resource text](#reading-resource-text).
+- **Windows** - Every tool works on Windows.
+- **Book text** - The server does not return the text of licensed Logos books; see [Book text](#book-text).
 
 ## License
 
