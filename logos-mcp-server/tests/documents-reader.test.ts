@@ -45,6 +45,16 @@ describe("sermon block rendering", () => {
   });
 });
 
+describe("sermon clippings leave out book text", () => {
+  it("names the source of a clipping without its text", () => {
+    const md = blocksToMarkdown([
+      { kind: "clipping", indent: 0, text: "", reference: null, source: "Some Commentary" },
+      { kind: "clipping", indent: 0, text: "", reference: null, source: null },
+    ]);
+    expect(md).toBe("> [Clipping from Some Commentary]\n\n> [Clipping]");
+  });
+});
+
 describe("sermon tags", () => {
   it("flattens Logos tag groups", () => {
     expect(flattenSermonTags('{"referenceTags":["Ro 8"],"topicTags":[{"title":"Gracia"}],"miscellaneousTags":[]}')).toEqual(["Ro 8", "Gracia"]);

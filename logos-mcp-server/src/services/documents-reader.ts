@@ -135,7 +135,10 @@ function blockFromRow(b: BlockRow): SermonBlock {
   if (clipping && !source) {
     source = clipping.resource?.abbreviatedTitle ?? clipping.resource?.title ?? null;
   }
-  return { kind: b.Kind, indent: b.Indent ?? 0, text: blockText(b.Content), reference, source };
+  // A clipping block holds publisher text copied from a licensed book, so its
+  // text is never read: only where it came from.
+  const text = b.Kind === "clipping" ? "" : blockText(b.Content);
+  return { kind: b.Kind, indent: b.Indent ?? 0, text, reference, source };
 }
 
 /** Render sermon blocks as Markdown, preserving the Sermon Builder outline. */
@@ -146,6 +149,10 @@ export function blocksToMarkdown(blocks: SermonBlock[]): string {
     if (b.kind !== "number") numbered = 0;
     const indent = "  ".repeat(Math.max(0, b.indent));
     const text = b.text;
+    if (b.kind === "clipping") {
+      lines.push(`> [Clipping${b.source ? ` from ${b.source}` : ""}]`);
+      continue;
+    }
     if (!text && !b.reference) continue;
     switch (b.kind) {
       case "heading1": lines.push(`# ${text}`); break;
@@ -161,7 +168,6 @@ export function blocksToMarkdown(blocks: SermonBlock[]): string {
         lines.push(`> **${label || "Passage"}** ${text}`);
         break;
       }
-      case "clipping": lines.push(`> ${text}${b.source ? `\n> — ${b.source}` : ""}`); break;
       case "illustration": lines.push(`*Illustration:* ${text}`); break;
       case "prompt": lines.push(`_${text}_`); break;
       default: lines.push(`${indent}${text}`);

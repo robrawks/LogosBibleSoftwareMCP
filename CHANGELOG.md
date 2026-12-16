@@ -15,5 +15,6 @@ Logos asked that this server stop reading the text of licensed Logos books and s
 ### Changed
 
 - `get_clippings` no longer returns the clipped excerpt, which is publisher text. It returns each clipping's title, source resource, collection, tags and your own notes. In JSON output the `content` field is gone.
+- `get_sermon` no longer returns the text of clippings inserted into a sermon. It shows where each came from, as "[Clipping from Some Commentary]".
 - `get_logos_state` still lists Logos's window titles; that code now lives in `services/logos-windows.ts`.
 - The server now has 30 tools.

@@ -108,6 +108,7 @@ export async function getLogosWindows(): Promise<LogosWindow[]> {
   return JSON.parse(stdout.trim()) as LogosWindow[];
 }
 
+/**
  * Text lines from a Windows PowerShell helper that prints each line as the
  * Base64 of its UTF-8 bytes. PowerShell writes redirected output in the
  * console's legacy code page, which turns every character outside it into
