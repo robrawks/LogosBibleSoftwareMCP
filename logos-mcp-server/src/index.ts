@@ -57,7 +57,7 @@ import {
 import { searchCatalog, getResourceTypeSummary, typeLabel, getPreferredBibleResourceId, findPassageResources, resourceIdProblem, getResourceTitleInfo, getResourceIdsByTitle } from "./services/catalog-reader.js";
 import { captureLogosPanel, getLogosWindowTitles } from "./services/screenshot-capture.js";
 import { getReadingPlans, getResourceReadingProgress, getReadingHistory, getPassageLists, snapshotHistory, confirmWithResend, waitForHistoryVisit, lastVisitOfResources } from "./services/study-data.js";
-import { readPanelText, readPanelTextUnlocked, type PanelSelector } from "./services/panel-text.js";
+import { readPanelText, readResourcePanelUnlocked, type PanelSelector } from "./services/panel-text.js";
 import {
   listWindowsPanes,
   listWindowsPanels,
@@ -877,12 +877,12 @@ async function main() {
   // ── 30. read_resource_at ──────────────────────────────────────────────────
   server.tool(
     "read_resource_at",
-    "ONE-STEP READ: open a Logos resource (commentary, lexicon, book) at a Bible passage and return its TEXT. Combines open_resource + read_panel_text, reading screen by screen with overlaps removed. Get resource_id from get_library_catalog. Spanish or English references accepted ('1 Corintios 1:4', 'Romans 8'). On Windows it waits until a panel's tab shows the requested book and reads that panel through the accessibility interface (no mouse or clipboard; Logos comes forward for a moment while paging); if no panel shows the book it says so instead of returning another book's text. On macOS it waits, then drag-selects and copies the panel (the largest unless `panel` says otherwise) and returns the text with the citation Logos attaches; it takes over mouse/keyboard for a few seconds and the Logos window must be visible.",
+    "ONE-STEP READ: open a Logos resource (commentary, lexicon, book) at a Bible passage and return its TEXT. Combines open_resource + read_panel_text, reading screen by screen with overlaps removed. Get resource_id from get_library_catalog. Spanish or English references accepted ('1 Corintios 1:4', 'Romans 8'). On Windows it waits until a panel's tab shows the requested book and reads that panel through the accessibility interface (no mouse or clipboard; Logos comes forward for a moment while paging); if no panel shows the book it says so instead of returning another book's text. On macOS it waits, then drag-selects and copies the panels, largest first, and reads the one whose copied citation names the requested book, with that citation; if none does it says so instead of returning another book's text; it takes over mouse/keyboard for a few seconds and the Logos window must be visible.",
     {
       resource_id: z.string().describe("Logos resource ID (e.g. 'LLS:CMNTRBBLCDVNTST6')"),
       reference: z.string().optional().describe("Bible reference to open at, e.g. '1 Corintios 1:4-9'"),
       pages: z.number().int().min(1).max(20).optional().describe("Screens to read (default: 3)"),
-      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Panel to read if several are open. macOS: default 'largest', which is not necessarily the panel Logos opened the resource in, so pass the panel when several are open. Windows: chooses among the panels showing the resource (default: the first)."),
+      panel: z.union([z.enum(["left", "right", "largest"]), z.number().int().min(1)]).optional().describe("Panel to read if several are open. macOS: by default the panels are tried largest first and the one whose copied citation names the book is read; pass a panel to read that one regardless (a different book in its citation gives a caution). Windows: chooses among the panels showing the resource (default: the first)."),
       wait_ms: z.number().int().min(500).max(15000).optional().describe("macOS: wait after opening before reading (default: 2500). Windows: the longest to wait for a panel to show the resource (default: 8000)."),
     },
     async ({ resource_id, reference, pages, panel, wait_ms }) => {
@@ -940,18 +940,22 @@ async function main() {
           return err(e instanceof Error ? e.message : String(e));
         }
       }
+      const wanted = getResourceTitleInfo(resource_id);
+      if (!wanted) return err(`${resource_id} is not in the library catalog, so its panel cannot be recognised.`);
       try {
         // One lock for the whole open → wait → read sequence so no other UI
         // tool can change the panel in between.
-        const result = await withUiLock(async () => {
+        const read = await withUiLock(async () => {
           const opened = await launchLogosUrl(() => buildResourceUrl(resource_id, reference));
           if (!opened.success) throw new Error(`Failed to open resource: ${opened.error ?? "unknown error"}`);
           await new Promise((r) => setTimeout(r, wait_ms ?? 2500));
-          return readPanelTextUnlocked(pages ?? 3, (panel as PanelSelector | undefined) ?? "largest");
+          return readResourcePanelUnlocked(pages ?? 3, wanted, panel as PanelSelector | undefined);
         });
+        const { result } = read;
         const cite = Object.entries(result.citation).map(([k, v]) => `${k}: ${v}`).join(" · ");
         const short = result.pages < result.requestedPages ? ` (requested ${result.requestedPages}; the rest came back empty — end of the article or the panel lost focus)` : "";
-        const header = `${resource_id}${reference ? ` @ ${reference}` : ""} — ${result.pages} screen(s)${short}${cite ? `\nCitation — ${cite}` : ""}\n\n`;
+        const cautions = read.cautions.length ? `\n${read.cautions.join("\n")}` : "";
+        const header = `${wanted.title} (${resource_id})${reference ? ` @ ${reference}` : ""} — ${result.pages} screen(s)${short}\nPanel: ${read.panel}${cite ? `\nCitation — ${cite}` : ""}${cautions}\n\n`;
         return text(header + result.text);
       } catch (e) {
         return err(e instanceof Error ? e.message : String(e));
